@@ -69,7 +69,7 @@
 
 ## 📦 安装
 
-1. 在 [Releases](../../releases) 下载 `星叙-1.0.0-安装程序.exe`
+1. 在 [GitHub Releases](https://github.com/Xueluoa1/xingxu/releases/latest) 下载安装程序（当前最新版为 `XingXu-1.0.0-r2-Setup.exe`；变更见 [更新记录](CHANGELOG.md)）
 2. 运行安装程序，选择安装位置（可选创建桌面快捷方式；开机自启可在星叙「设置」中开启）
 3. 安装后从开始菜单或托盘图标打开「控制中心」进行设置
 
