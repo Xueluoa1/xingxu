@@ -22,7 +22,7 @@ const WTYPES={
   folder:{n:'文件夹',ic:'\uE838',c:'#b07738',d:'点击展开，按项目整理文件、文件夹与快捷方式',w:136,h:136},
   organizer:{n:'收纳盒',ic:'\uE8B7',c:'#347a82',d:'拖入文件、程序或快捷方式，双击图标打开；随盒子尺寸自动排列',w:320,h:320},
   calendar:{n:'日历',ic:'',c:'#e57a3a',d:'月历视图，周末标识',w:300,h:290},
-  fps:{n:'FPS 显示',ic:'',c:'#e0457b',d:'桌面插件层的实时帧率与帧耗时',w:250,h:150},
+  fps:{n:'FPS 显示',ic:'',c:'#e0457b',d:'游戏帧率、帧耗时与所在屏幕刷新率',w:250,h:150},
   photo:{n:'相框',ic:'\uE91B',c:'#d9822b',d:'放一张图片铺满插件；可绑定程序 / 文件 / 文件夹，双击打开',w:300,h:220},
   sysentry:{n:'系统功能入口',ic:'',c:'#607080',d:'回收站、此电脑、系统设置、下载、控制面板',w:320,h:96},
 };
@@ -67,7 +67,7 @@ const save=()=>X.setState(S);
 function toast(ic,msg){const t=$('#toast');if(!t)return;const d=document.createElement('div');d.innerHTML=`<i class="i" style="color:#b9b2ff;font-size:15px">${ic}</i><span>${msg}</span>`;t.appendChild(d);setTimeout(()=>{d.style.transition='opacity .3s';d.style.opacity=0;setTimeout(()=>d.remove(),300)},2600)}
 
 /* ---- 实时数据：媒体、歌词、系统、天气 ---- */
-const LIVE={media:ENV.media||null,lyr:{lrc:'',src:'',total:0,searching:false},lines:[],sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:false};
+const LIVE={media:ENV.media||null,lyr:{lrc:'',src:'',total:0,searching:false},lines:[],sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
 // 天气按城市分开：插件可单独指定城市，留空则跟随设置里的默认城市
 const cityOf=w=>((w&&w.city)||S.settings.city||'').trim();
 const wxFor=w=>LIVE.wx[cityOf(w)]||null;
@@ -78,6 +78,7 @@ X.onMedia(m=>{LIVE.media=m;window.onLive&&onLive('media')});
 X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc);window.onLive&&onLive('lyrics')});
 X.onSys(s=>{LIVE.sys=s;window.onLive&&onLive('sys')});
 X.onWeather(w=>{LIVE.wx[w.q]=w;window.onLive&&onLive('weather')});
+X.onFps(f=>{LIVE.fps=f;window.onLive?.('fps')});
 X.onPause(p=>{LIVE.paused=p;window.onLive&&onLive('pause')});
 X.onEnv(e=>{ENV=e;window.onLive&&onLive('env')});
 

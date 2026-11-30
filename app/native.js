@@ -225,4 +225,32 @@ function controlTTB(proc, action) {
   } finally { CloseHandle(h); }
 }
 
-module.exports = { wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
+const enumSettings=user32.func('int __stdcall EnumDisplaySettingsW(str16,uint32,void *)');
+function displayHz(x,y) {
+  const mon=MonitorFromPoint({x:Math.round(x),y:Math.round(y)},2);
+  const info={cbSize:koffi.sizeof(MONITORINFOEXW)};
+  if(!mon || !GetMonitorInfoW(mon,info))return 0;
+  const mode=Buffer.alloc(220); // DEVMODEW
+  mode.writeUInt16LE(mode.length,68);
+  return enumSettings(u16(info.szDevice),0xffffffff,mode) ? mode.readUInt32LE(184) : 0;
+}
+function foregroundProcess(){
+  const win=GetForegroundWindow(), id=[0];
+  if(!win || !GetWindowThreadProcessId(win,id))return null;
+  const h=OpenProcess(0x1000,false,id[0]);
+  if(!h)return null;
+  try {const path=imagePath(h);return path ? {pid:id[0],path,cls:className(win)} : null;}
+  finally {CloseHandle(h);}
+}
+const findMessage=user32.func('intptr __stdcall FindWindowExW(intptr,intptr,str16,str16)');
+const windowPid=user32.func('uint32 __stdcall GetWindowThreadProcessId(intptr,_Out_ uint32 *)');
+const post=user32.func('int __stdcall PostMessageW(intptr,uint32,uintptr,intptr)');
+function quitPresentMon(pid){
+  let win=0;
+  while((win=findMessage(-3,win,'PresentMon','PresentMonWnd'))){
+    const id=[0];windowPid(win,id);
+    if(id[0]===pid)return !!post(win,0x12,0,0);
+  }
+  return false;
+}
+module.exports = { ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };

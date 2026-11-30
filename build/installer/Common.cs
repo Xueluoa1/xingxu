@@ -11,7 +11,7 @@ namespace XingXu
 {
     static class App
     {
-        public const string Name = "星叙", Version = "1.0.1", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
+        public const string Name = "星叙", Version = "1.1.0", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
         public const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\XingXu";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunApproved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -61,6 +61,30 @@ namespace XingXu
                     { p.Kill(); p.WaitForExit(3000); }
                 }
                 catch { }
+            }
+        }
+
+        // 仅清理此安装目录中的采集器以及星叙专用的 ETW 会话。
+        public static void StopPresentMon(string dir)
+        {
+            string target = Path.GetFullPath(Path.Combine(dir, @"resources\app\presentmon\PresentMon.exe"));
+            foreach (var p in Process.GetProcessesByName("PresentMon"))
+            using (p)
+            {
+                try
+                {
+                    if (String.Equals(p.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase))
+                    { p.Kill(); p.WaitForExit(3000); }
+                }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+            foreach (string name in new[] { "XingXuPresentMon", "XingXuPresentMonForeground" })
+            {
+                var command = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "logman.exe"), "stop " + name + " -ets");
+                command.UseShellExecute = false;
+                command.CreateNoWindow = true;
+                using (var p = Process.Start(command)) { p.WaitForExit(3000); }
             }
         }
 

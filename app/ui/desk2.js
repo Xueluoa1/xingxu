@@ -10,7 +10,7 @@ function updateDynamic(){
   const y=LIVE.sys;
   const sv={cpu:[y.cpu,Math.round(y.cpu)+'%'],mem:[y.mem,Math.round(y.mem)+'%'],disk:[y.disk,Math.round(y.disk)+'%'],net:[Math.min(100,y.down/1048576*10),'↓'+fmtRate(y.down)]};
   for(const k in sv){qa(`[data-k=${k}]`).forEach(e=>e.textContent=sv[k][1]);qa(`[data-k=${k}b]`).forEach(e=>e.style.width=sv[k][0]+'%')}
-  updateMedia();updateWeather();
+  updateMedia();updateWeather();updateFpsWidgets();
 }
 function updateMedia(){
   const m=LIVE.media;
@@ -55,26 +55,34 @@ const barH=new Array(16).fill(.2);
 function tickBars(){const pl=!!(LIVE.media&&LIVE.media.playing);
   for(let i=0;i<16;i++){const tgt=pl?(.25+Math.random()*.75)*(1-Math.abs(i-6)/16):.12;barH[i]+=(tgt-barH[i])*.5}
   qa('.bars').forEach(b=>[...b.children].forEach((x,i)=>x.style.height=Math.round(barH[i%16]*100)+'%'))}
-let last=performance.now(),acc=0,bacc=0,pacc=0,fFrames=0,fAcc=0;const fHist=[];
-function tickFps(raw){fFrames++;fAcc+=raw;if(fAcc<.5)return;const fps=fFrames/fAcc;fFrames=0;fAcc=0;fHist.push(fps);if(fHist.length>40)fHist.shift();
-  if(!L.querySelector('[data-k=fps]'))return;
-  const mx=Math.max(70,...fHist),pts=fHist.map((v,i)=>`${(i/39*100).toFixed(1)},${(30-v/mx*28).toFixed(1)}`).join(' ');
-  const avg=fHist.reduce((a,b)=>a+b,0)/fHist.length,mn=Math.min(...fHist);
-  qa('[data-k=fps]').forEach(e=>e.textContent=Math.round(fps));
-  qa('[data-k=fpsms]').forEach(e=>e.textContent=(1000/fps).toFixed(1)+' ms');
-  qa('[data-k=fpsmin]').forEach(e=>e.textContent=Math.round(mn));
-  qa('[data-k=fpsavg]').forEach(e=>e.textContent=Math.round(avg));
-  qa('[data-k=fpsl]').forEach(e=>e.setAttribute('points',pts));
-  qa('[data-k=fpsa]').forEach(e=>e.setAttribute('points',pts?`0,30 ${pts} ${((fHist.length-1)/39*100).toFixed(1)},30`:''))}
-// 全屏时暂停刷新；有 FPS / 律动条插件时按帧刷新，否则每 250ms 刷新一次以省电
+function updateFpsWidgets(){
+  const hz=ENV.hz||60, status=LIVE.fps;
+  for(const el of qa('.wg[data-t="fps"]')){
+    const w=S.widgets.find(item=>item.id===el.dataset.id);
+    const mode=w?.fpsMode||'game', live=mode==='display'?null:status[mode];
+    const history=live?.recent||[], fromRound=mode==='game'&&live&&live.pid===status.round?.pid;
+    const min=fromRound?status.round.min:history.length?Math.min(...history):0;
+    const avg=fromRound?status.round.avg:history.length?history.length/history.reduce((a,n)=>a+1/n,0):0;
+    const fields={fps:Math.round(live?.fps||hz),fpsunit:live?'FPS':'Hz',fpsms:(live?.ms||1000/hz).toFixed(1)+' ms',
+      fpsmin:min?Math.round(min):'—',fpsavg:avg?Math.round(avg):'—'};
+    for(const [k,v] of Object.entries(fields))el.querySelector(`[data-k=${k}]`).textContent=v;
+    const max=Math.max(1,...history),pts=history.map((v,i)=>`${i*100/39},${30-v*28/max}`).join(' ');
+    el.querySelector('[data-k=fpsl]').setAttribute('points',pts);
+    el.querySelector('[data-k=fpsa]').setAttribute('points',pts?`0,30 ${pts} ${(history.length-1)*100/39},30`:'');
+  }
+}
+let last=performance.now(),acc=0,bacc=0,pacc=0;
 function loop(n){const raw=(n-last)/1000,dt=Math.min(.2,raw);last=n;
-  if(!LIVE.paused){tickFps(raw);bacc+=dt;pacc+=dt;acc+=dt;
+  if(!LIVE.paused){bacc+=dt;pacc+=dt;acc+=dt;
     if(bacc>.09){bacc=0;if(LIVE.media&&L.querySelector('.bars'))tickBars()}
     if(pacc>.25){pacc=0;tickProgress();onLine()}
     if(acc>1){acc=0;updateDynamic()}}
-  const busy=L.querySelector('[data-k=fps]')||(LIVE.media&&LIVE.media.playing&&L.querySelector('.bars'));
+  const busy=!LIVE.paused&&(LIVE.media&&LIVE.media.playing&&L.querySelector('.bars'));
   if(busy)requestAnimationFrame(loop);else setTimeout(()=>requestAnimationFrame(loop),240)}
+document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);
 window.onLive=k=>{
+  if(k==='fps'||k==='env'||k==='pause')updateFpsWidgets();
+  if(k==='pause'){if(LIVE.paused&&ROLE==='deskTop'){hideCtx();if(cropOpen)closeCrop();}document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);reportHit(true)}
   if(k==='env'||k==='pause')syncFolderEnvironment();
   if(k==='lyrics'){qa('.wg').forEach(fillLyrics);onLine(true)}
   if(k==='media'){updateMedia();if(!LIVE.lines.length){qa('.wg').forEach(fillLyrics);onLine(true)}else onLine()}

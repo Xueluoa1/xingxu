@@ -9,7 +9,8 @@ L.addEventListener('contextmenu',ev=>{
   CTX.dataset.boxPath=entry?.p||'';
   const dock=w.type==='launch'||w.type==='sysentry',lab=t=>`<div class="lab">${t}</div>`;
   const folderActions=w.type==='folder'?`<div data-c="folderOpen"><i class="i">${WTYPES.folder.ic}</i>展开文件夹</div><div data-c="rename"><i class="i">${IC.edit}</i>重命名…</div>${!w.s.img?`<div data-c="imgUp"><i class="i">${IC.img}</i>设置封面…</div>`:''}<hr>`:'';
-  CTX.innerHTML=`${folderActions}${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
+  const fpsMenu=w.type==='fps'?`${lab('采集内容')}<div class="pre">${Object.entries({game:'智能游戏',foreground:'前台程序',display:'刷新率'}).map(([k,n])=>`<span data-c="fpsMode" data-v="${k}" class="${k===(w.fpsMode||'game')?'on':''}">${n}</span>`).join('')}</div><div data-c="fpsPage">查看帧率曲线与对局记录…</div><div data-c="edit">编辑样式与采集授权…</div><hr>`:'';
+  CTX.innerHTML=`${fpsMenu}${folderActions}${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
     <div class="pre">${Object.entries(PRESETS).map(([k,n])=>`<span data-c="pre" data-v="${k}" class="${p===k?'on':''}">${n}</span>`).join('')}</div><hr>
     ${lab((w.type==='folder'?'文件夹封面':'图片填充')+(w.s.img?'':' · 选择方式后上传图片'))}
     <div class="pre"><span data-c="fit" data-v="stretch" class="${w.s.img&&w.s.fit==='stretch'?'on':''}">拉伸填充</span><span data-c="fit" data-v="cover" class="${w.s.img&&w.s.fit!=='stretch'?'on':''}">裁切填充</span></div>
@@ -41,6 +42,8 @@ addEventListener('keydown',ev=>{if(ev.key==='Escape')hideCtx()});
 CTX.addEventListener('click',ev=>{
   const a=ev.target.closest('[data-c]');if(!a)return;const c=a.dataset.c,w=findW(CTX.dataset.id);
   hideCtx();if(!w)return;
+  if(c==='fpsMode'){w.fpsMode=a.dataset.v;save();remount(w);return}
+  if(c==='fpsPage'){X.send('main','cc','fps');return}
   if(c==='folderOpen'||c==='rename'){requestFolder(w,L.querySelector(`.wg[data-id="${CSS.escape(w.id)}"]`),c==='rename');return}
   if(c==='pre'){w.s.preset=a.dataset.v;styleWidget(w);toast(IC.style,`已将「${WTYPES[w.type].n}」切换为「${PRESETS[a.dataset.v]}」样式`)}
   if(c==='edit'){X.send('main','cc','widgets:'+w.id);return}

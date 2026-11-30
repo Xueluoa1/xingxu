@@ -11,7 +11,7 @@ let hitRaf=0;
 function reportHit(immediate=false){
   cancelAnimationFrame(hitRaf);
   const publish=()=>{
-  const r=[...L.querySelectorAll('.wg:not(.folder-source-hidden)')].map(e=>{const b=e.getBoundingClientRect();return[b.left-4,b.top-4,b.width+8,b.height+8]});
+  const r=[...L.querySelectorAll('.wg:not(.folder-source-hidden)')].filter(e=>e.getClientRects().length).map(e=>{const b=e.getBoundingClientRect();return[b.left-4,b.top-4,b.width+8,b.height+8]});
   const c=$('#ctx');if(c.style.display==='block'){const b=c.getBoundingClientRect();r.push([b.left,b.top,b.width,b.height])}
   X.hit({rects:r,capture:!!(drag||cropOpen||menuOpen||dndInside||folderOpen),folder:folderOpen ? folderSession.token : null})};
   if(immediate)publish();else hitRaf=requestAnimationFrame(publish);
@@ -112,7 +112,7 @@ function mountWidget(w,e){
       <div style="flex:1;min-width:0"><div data-k="title" class="hl" style="font-weight:600;font-size:1.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div class="sub" data-k="artist" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
       <div class="row" style="margin:8px 0 6px"><div class="bar" style="flex:1;height:4px"><i data-k="prog"></i></div><span class="sub" data-k="ptime" style="font-size:.75em"></span></div>
       <div class="row"><div class="ctl"><i class="i" data-a="prev">${IC.prev}</i><i class="i" data-a="play"></i><i class="i" data-a="next">${IC.next}</i></div><div class="sp"></div><div class="bars" data-k="bars">${'<i></i>'.repeat(10)}</div></div></div></div></div>`;break;
-    case 'fps':h=`<div class="in">${head}<div class="row" style="align-items:flex-end;gap:10px"><div class="fps-n hl" data-k="fps">--</div><div class="sub" style="line-height:1.5">FPS<br><span data-k="fpsms">-- ms</span></div><div class="sp"></div><div class="sub" style="text-align:right;font-size:.78em;line-height:1.5">最低 <b data-k="fpsmin">--</b><br>平均 <b data-k="fpsavg">--</b></div></div>
+    case 'fps':h=`<div class="in">${head}<div class="row" style="align-items:flex-end;gap:10px"><div class="fps-n hl" data-k="fps">--</div><div class="sub" style="line-height:1.5"><b data-k="fpsunit">Hz</b><br><span data-k="fpsms">-- ms</span></div><div class="sp"></div><div class="sub" style="text-align:right;font-size:.78em;line-height:1.5">最低 <b data-k="fpsmin">--</b><br>平均 <b data-k="fpsavg">--</b></div></div>
       <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polygon data-k="fpsa" points=""/><polyline data-k="fpsl" points=""/></svg></div>`;break;
     case 'lyrics':h=`<div class="in ${S.ly.align==='center'?'ly-center':''}" style="font-size:${S.ly.fs/14}em">${S.ly.mode==='full'?head:''}<div class="lyw"><div class="lyl" data-k="lyl"></div></div></div>`;break;
     case 'todo':h=`<div class="in">${head}<div class="todo-in"><input placeholder="添加待办，回车保存" data-k="tin"></div><ul class="todo-list" data-k="tl"></ul></div>`;break;

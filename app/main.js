@@ -7,6 +7,15 @@ const { spawn, execFileSync } = require('child_process');
 const { pathToFileURL, fileURLToPath } = require('url');
 
 const VERSION = require('./package.json').version;
+// UAC 只启动这两个无窗口子任务；不会创建托盘、读取用户配置或进入单实例分支。
+if (process.argv.includes('--grant-fps-group') || process.argv.includes('--fps-helper')) {
+  const args=process.argv;
+  app.whenReady().then(async()=>{
+    if(args.includes('--fps-helper'))return require('./fps-helper').helper(args);
+    return require('./fps-win').grant(args.find(a=>a.startsWith('--sid='))?.slice(6)||'');
+  }).then(code=>app.exit(code),()=>app.exit(1));
+  return;
+}
 app.setName('星叙');
 app.setAppUserModelId('online.xueluo.xingxu');
 // 调试时可用 XX_UD 指定独立的数据目录，与正在运行的正式版互不影响
@@ -34,6 +43,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 let N = null; // native，在 ready 后加载
 const W = {}; // desk / deskTop / bar / cc
 let S = null, tray = null;
+let fps=null, fpsPage=false, lastHz=0;
 const HIDDEN = process.argv.includes('--hidden');
 
 /* ---------------- 状态 ---------------- */
@@ -65,7 +75,7 @@ function defState() {
     clock: { h24: true, sec: true },
     sysItems: { cpu: true, mem: true, disk: true, net: true },
     todos: [{ t: '右键桌面插件，切换样式或调整大小', d: false }, { t: '把桌面快捷方式拖进快捷启动 Dock', d: false }],
-    settings: { auto: true, fullpause: true, city: '深圳' },
+    settings: { auto: true, fullpause: true, city: '深圳', fpsRecord:true, fpsAutoElevate:false },
   };
 }
 let _u = Date.now(); function uid() { return 'k' + (_u++).toString(36); }
@@ -74,6 +84,9 @@ const TBW_REMOVED = ['music', 'quick'];
 // 任务栏已不支持的样式 / 填充方式，换成最接近的（TranslucentTB 在 Win11 上"模糊"与亚克力效果相同）
 const TB_STYLE_MAP = { neu: 'classic', mono: 'dark' };
 function migrate(o) {
+  o.settings ||= {};
+  o.settings.fpsRecord ??= true;
+  o.settings.fpsAutoElevate ??= false;
   if (Array.isArray(o.tbw)) o.tbw = o.tbw.filter(w => w && !TBW_REMOVED.includes(w.type));
   if (o.tb) {
     if (o.tb.fill === 'blur') o.tb.fill = 'translucent';
@@ -203,9 +216,15 @@ function displayList() {
   return screen.getAllDisplays().sort((a, b) => (b.id === p) - (a.id === p) || a.bounds.x - b.bounds.x)
     .map(d => ({ id: d.id === p ? 'primary' : String(d.id), primary: d.id === p, no: d.id === p ? 0 : ++n, label: d.label || '', w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) }));
 }
+function screenHz(d){
+  const p=screen.dipToScreenPoint({x:d.bounds.x+Math.floor(d.bounds.width/2),y:d.bounds.y+Math.floor(d.bounds.height/2)});
+  const physical=N?.displayHz(p.x,p.y);
+  return Math.round(physical>1?physical:d.displayFrequency>1?d.displayFrequency:60);
+}
 function env() {
   const d = deskDisplay();
-  return { version: VERSION, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: wall.url, tb: tbResult, displays: displayList(), deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
+  const hz=screenHz(d);
+  return { version: VERSION, hz, paused:fullscreen.desk, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: wall.url, tb: tbResult, displays: displayList(), deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
 }
 // 工作区变化只更新窗口，桌面层按当前可用空间显示已保存的布局。
 let deskKey = '';
@@ -288,7 +307,8 @@ function openCC(page) {
   b.loadFile(UI('cc.html'), { query: { role: 'cc', page: page || '' } });
   debugLog(b, 'cc');
   b.once('ready-to-show', () => b.show());
-  b.on('closed', () => { W.cc = null; });
+  for(const event of ['restore','minimize','show','hide'])b.on(event,()=>{if(fps)fps.page=fpsPage && b.isVisible() && !b.isMinimized();});
+  b.on('closed', () => { W.cc = null; fpsPage=false;if(fps)fps.page=false; });
   W.cc = b;
 }
 
@@ -348,10 +368,15 @@ function isFull(d) { const sb = screen.dipToScreenRect(null, d.bounds); return !
 function fullLoop() {
   const fd = isFull(deskDisplay()), fb = isFull(barDisplay());
   if (fb !== fullscreen.bar) { fullscreen.bar = fb; placeBar(); }
+  syncTopVisibility(fd);
   if (fd === fullscreen.desk) return;
   fullscreen.desk = fd;
-  if (W.deskTop) fd ? W.deskTop.hide() : W.deskTop.showInactive();
   broadcast('pause', fd);
+}
+function syncTopVisibility(paused){
+  const b=W.deskTop;if(!b||b.isDestroyed())return;
+  const visible=!paused || (S.on.widgets && S.widgets.some(w=>w.vis&&w.top&&w.type==='fps'));
+  if(visible!==b.isVisible()){if(visible)b.showInactive();else b.hide();}
 }
 
 /* ---------------- 系统资源 ---------------- */
@@ -598,6 +623,7 @@ function buildTray() {
 }
 function toggle(k) { S.on[k] = !S.on[k]; applyState(null); }
 function applyState(fromWc) {
+  if(fullscreen.desk)syncTopVisibility(true);
   saveState();
   broadcast('state', S, fromWc);
   syncTaskbar();
@@ -714,7 +740,23 @@ ipcMain.handle('cfg:import', async e => {
     return true;
   } catch (_) { return false; }
 });
-ipcMain.handle('cfg:reset', () => { S = defState(); imageCleanupEnabled = true; applyState(null); return true; });
+ipcMain.handle('cfg:reset', () => { S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
+function sendFps(){
+  let summary;
+  for(const key of ['desk','deskTop','cc']){
+    const b=W[key];if(!b||b.isDestroyed())continue;
+    if(key==='cc'&&b.isVisible()&&!b.isMinimized()||(S.on.widgets&&key!=='cc'&&S.widgets.some(w=>w.vis&&w.type==='fps'&&!!w.top===(key==='deskTop'))))
+      b.webContents.send('fps',key==='cc'&&fps.page?fps.snapshot(true):(summary??=fps.snapshot()));
+  }
+}
+ipcMain.on('fps:page',(e,active)=>{
+  if(e.sender!==W.cc?.webContents||!fps)return;
+  fpsPage=active===true;fps.page=fpsPage&&W.cc.isVisible()&&!W.cc.isMinimized();sendFps();
+});
+ipcMain.handle('fps:action',(e,cmd,id)=>{
+  if(e.sender!==W.cc?.webContents || !fps)return;
+  return fps.action(cmd,id);
+});
 ipcMain.on('quit', () => app.quit());
 ipcMain.on('tb:heal', () => { clearTimeout(healTimer); healTimer = null; if (S.on.tb && useTTB() && !healing) { healing = true; ttb.reapply(S.tb, { maxNormal: S.settings.tbFullNormal !== false, sysLight: tbc.systemLight() }).then(r => { tbResult = r; broadcast('env', env()); }).catch(() => {}).finally(() => { healing = false; }); } });
 
@@ -725,6 +767,7 @@ app.whenReady().then(async () => {
   N = require('./native');
   S = loadState();
   if (await refreshOrganizerIcons(S)) flushState();
+  fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk);
   syncWallpaper();
   setInterval(syncWallpaper, 10000);
   W.desk = overlay('desk');
@@ -739,6 +782,7 @@ app.whenReady().then(async () => {
   setInterval(hitLoop, 33);
   setInterval(placeBar, 1000);
   setInterval(fullLoop, 1500);
+  setInterval(()=>{const hz=screenHz(deskDisplay());if(hz!==lastHz){lastHz=hz;broadcast('env',env());}},3000);
   setInterval(sysLoop, 1000);
   setInterval(() => weatherLoop(false), 5 * 60e3);
   setInterval(() => { if (W.desk && !W.desk.isDestroyed()) N.pinToDesktop(W.desk); }, 2000);
@@ -758,15 +802,11 @@ if (DEBUG) {
   process.on('exit', c => console.log('[main] exit', c));
 }
 app.on('window-all-closed', () => {}); // 常驻托盘
+let cleanupDone=false;
 app.on('before-quit', e => {
-  if (ttb.pendingShellLaunch) {
-    e.preventDefault();
-    if (!quitting) {
-      // 外壳转交完成后再走 will-quit 的常规还原，避免漏掉正在启动的内置进程。
-      ttb.pendingShellLaunch.done.then(() => app.quit());
-    }
-  }
-  quitting = true;
+  if(cleanupDone)return;
+  e.preventDefault();if(quitting)return;quitting=true;
+  Promise.allSettled([fps?.close(),ttb.pendingShellLaunch?.done]).then(()=>{cleanupDone=true;app.quit();});
 });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();

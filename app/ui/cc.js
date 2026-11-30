@@ -1,9 +1,9 @@
 /* =================== 控制中心 =================== */
-const NAV=[['home','','概览'],['widgets','','桌面插件'],['taskbar','','任务栏美化'],['tbw','','任务栏挂件'],['music','','音乐歌词'],['settings','','设置']];
+const NAV=[['home','','概览'],['widgets','','桌面插件'],['taskbar','','任务栏美化'],['tbw','','任务栏挂件'],['music','','音乐歌词'],['fps','\uE7FC','帧率监控'],['settings','','设置']];
 let page='home',selW=null,selT=null;
 function renderNav(){$('#nav').innerHTML=NAV.map(([k,ic,n])=>`<a data-go="${k}" class="${page===k?'on':''}"><i class="i">${ic}</i>${n}</a>`).join('')+`<div class="slogan">让桌面有光，<br>让旋律被看见。</div>`}
 function go(p){p=p||'home';const [pg,id]=p.split(':');page=NAV.some(n=>n[0]===pg)?pg:'home';
-  if(id&&page==='widgets')selW=id;if(id&&page==='tbw')selT=id;renderNav();renderPage();$('#page').scrollTop=0}
+  X.fpsPage(page==='fps');if(id&&page==='widgets')selW=id;if(id&&page==='tbw')selT=id;renderNav();renderPage();$('#page').scrollTop=0}
 $('#nav').addEventListener('click',ev=>{const a=ev.target.closest('[data-go]');if(a)go(a.dataset.go)});
 document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>X.win(b.dataset.act));
 // 控制中心外观始终跟随全局样式预设
@@ -62,6 +62,7 @@ function pageWidgets(){
   if(!w)return h;
   const s=w.s;
   return h+`<h3>样式编辑 · ${WTYPES[w.type].n}</h3>
+    ${w.type==='fps'?fpsWidgetSettings(w):''}
     ${w.type==='folder'?`<div class="card">${set(WTYPES.folder.ic,'文件夹名称','',`<input class="tin" data-txt="w.title" value="${esc(w.title)}" placeholder="留空可隐藏桌面文字" maxlength="80">`)}${set(IC.eye,'收起时显示名称','',sw('w.showTitle',w.showTitle!==false))}${set(IC.file,'打开项目后自动收起','',sw('w.autoClose',w.autoClose!==false))}</div>`:''}
     ${w.type==='photo'?'':presetCards('w',effPreset(w))}
     <div class="card" style="margin-top:8px">

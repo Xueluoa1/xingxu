@@ -14,6 +14,9 @@ Copyright (c) 2026 雪落a（B站：雪落a77 · https://xueluo.online）
       许可：GNU GPL-3.0（全文见 app/ttb/LICENSE.md）
       星叙未修改其代码，只是作为独立程序启动它并写入它的配置文件。
       对应源代码：https://github.com/TranslucentTB/TranslucentTB/tree/d4636e4
+  - app/presentmon/  Intel PresentMon 2.6.0（MIT，全文见 app/presentmon/LICENSE.txt）
+      Copyright (C) Intel Corporation · https://github.com/GameTechDev/PresentMon
+      以独立进程运行，保留官方发行程序及资源。
   - Electron（MIT）、koffi（MIT）：许可见各自目录。
 
 以下为 CC BY-NC 4.0 法律文本全文（英文原文）：

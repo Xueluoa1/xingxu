@@ -1,0 +1,7 @@
+星叙内置 Intel PresentMon 2.6.0 x64 控制台程序，用于统计指定图形进程的呈现事件、帧率与帧耗时。
+官方项目 https://github.com/GameTechDev/PresentMon
+官方发行文件 https://github.com/GameTechDev/PresentMon/releases/download/v2.6.0/PresentMon-2.6.0-x64.exe
+本目录的 PresentMon.exe 仅更名，文件内容及内嵌资源与官方发行件一致。
+SHA-256 b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af
+Copyright (C) Intel Corporation. MIT 许可全文见 LICENSE.txt。
+星叙以独立子进程调用命令行程序，从标准输出读取 CSV；本局的统计及最近五局记录只保存在本机。

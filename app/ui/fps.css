@@ -1,0 +1,30 @@
+#cc .nav a{margin-bottom:1px}
+#cc .nav .slogan{margin-top:14px}
+#page [hidden]{display:none!important}
+#fps-guide,.fps-tools,.fps-identity,.fps-history-row,.fps-select,.fps-reading{display:flex;align-items:center;gap:12px}
+#fps-guide,.fps-tools{justify-content:space-between}
+#fps-guide{padding:8px 12px;margin:0 0 10px;border-left:3px solid var(--brand)}
+.fps-tools h3{margin:0}
+.fps-methods{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}
+.fps-methods section{border-inline-start:2px solid color-mix(in srgb,currentColor 18%,transparent);padding-inline-start:12px}
+.fps-methods p{font-size:12px;opacity:.78;line-height:1.55;min-height:3.1em;margin:4px 0 8px}
+.fps-error{margin:8px 0;overflow-wrap:anywhere}
+.fps-icon{width:32px;height:32px;flex:none;object-fit:contain;display:grid;place-items:center;font-size:22px}
+.fps-identity small,.fps-name small,.fps-stats small{display:block;opacity:.72;margin-top:3px;font-weight:400;font-size:11px}
+.fps-reading{align-items:baseline;gap:5px;margin:8px 0;font-variant-numeric:tabular-nums}
+.fps-reading strong{font-size:42px;letter-spacing:-.04em;line-height:1.1}
+.fps-reading span{margin-left:8px;opacity:.72;font-size:12px}
+.fps-stats{display:grid;grid-template-columns:repeat(4,1fr);font-variant-numeric:tabular-nums;gap:8px}
+.fps-stats b{font-size:16px}
+#fps-plot{position:relative;margin-top:6px;color:var(--brand);cursor:crosshair}
+#fps-plot svg{width:100%;height:auto;display:block;overflow:visible}
+#fps-plot text{fill:currentColor;font:11px 'Segoe UI',sans-serif}
+#fps-plot .gridline{stroke:currentColor;opacity:.17}
+#fps-plot .avgline,#fps-plot .cross{stroke:currentColor;stroke-dasharray:4 4;opacity:.8}
+#fps-plot output{position:absolute;top:2px;pointer-events:none;white-space:pre;background:#242631;color:#fff;border-radius:6px;padding:7px 10px;box-shadow:0 3px 12px #0003;font:12px/1.5 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+.fps-history-row{gap:5px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.fps-select{flex:1;min-width:0;background:transparent;border:0;color:inherit;font:inherit;text-align:left;border-radius:5px;padding:7px 5px;cursor:pointer}
+.fps-select.selected,.fps-select:hover{background:color-mix(in srgb,var(--brand) 12%,transparent)}
+.fps-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.fps-select .fps-stats{width:48%}
+.fps-select .fps-stats b{font-size:13px}

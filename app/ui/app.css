@@ -1,3 +1,4 @@
+body.fps-fullscreen #layer > .wg:not([data-t=fps]){display:none}
 /* ===== 程序版覆盖样式（在 style.css 之后加载） ===== */
 html,body{background:transparent!important}
 #layer{position:fixed;inset:0;overflow:hidden}
