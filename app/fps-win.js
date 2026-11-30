@@ -76,9 +76,21 @@ const exitCode=kernel.func('int __stdcall GetExitCodeProcess(intptr,_Out_ uint32
 const processId=kernel.func('uint32 __stdcall GetProcessId(intptr)');
 const wait=kernel.func('uint32 __stdcall WaitForSingleObject(intptr,uint32)');
 const open=kernel.func('intptr __stdcall OpenProcess(uint32,int,uint32)');
+const processTimes=kernel.func('int __stdcall GetProcessTimes(intptr,void *,void *,void *,void *)');
 function processLease(pid) {
-  const h=open(0x101000,0,pid);
-  return h ? {handle:h,alive:()=>wait(h,0)===258,close:()=>close(h)} : null;
+  const queryLimited=0x1000, synchronize=0x100000;
+  const h=open(queryLimited|synchronize,0,pid);
+  if(h)return {handle:h,alive:()=>wait(h,0)===258,close:()=>close(h)};
+
+  // 管理员游戏可能只允许查询。一直使用同一个句柄，避免 PID 被复用。
+  const query=open(queryLimited,0,pid);
+  if(!query)return null;
+  const created=Buffer.alloc(8),exited=Buffer.alloc(8),kernelTime=Buffer.alloc(8),userTime=Buffer.alloc(8);
+  const alive=()=>{
+    exited.fill(0);
+    return !!processTimes(query,created,exited,kernelTime,userTime) && exited.readBigUInt64LE()===0n;
+  };
+  return {handle:query,alive,close:()=>close(query)};
 }
 async function elevate(args) {
   const {app}=require('electron');

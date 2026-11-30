@@ -5,7 +5,19 @@ const {connectHelper}=require('./fps-helper');
 const {Round,History}=require('./fps-stats');
 const {fileIcon}=require('./file-icons');
 const shellNames=/^(?:xingxu|electron|explorer|dwm|csrss|sihost|taskhostw|applicationframehost|lockapp|search(?:app|host|ui)|startmenuexperiencehost|shellexperiencehost|textinputhost|systemsettings|translucenttb|presentmon|wallpaper(?:32|64|engine)?|webwallpaper32|ui32|gamebar(?:ftserver|presencewriter)?|consent)\.exe$/i;
-const nonGames=/^(?:chrome|msedge(?:webview2)?|firefox|brave|opera|vivaldi|browser|qq(?:music|nt)?|wechat|weixin|teams|ms-teams|discord|telegram|slack|dingtalk|feishu|lark|winword|excel|powerpnt|outlook|onenote|wps|et|wpp|code(?: - insiders)?|codex|cursor|devenv|idea64|notepad(?:\+\+)?|obs64|steam(?:webhelper)?|epicgameslauncher|battle\.net|taskmgr|powershell|pwsh|windowsterminal|cmd|conhost|mpv|vlc)\.exe$/i;
+// 按完整的可执行文件名匹配；平台启动器与它启动的游戏分别识别。
+const nonGames=new RegExp('^(?:'+[
+  /chrome|msedge(?:webview2)?|firefox|brave|opera|vivaldi|browser|360chrome|360se|qqbrowser|sogouexplorer|quark|doubao/,
+  /qq(?:music|nt)?|wechat|weixin|teams|ms-teams|discord|telegram|slack|dingtalk|feishu|lark|tim|wechatappex|wemeetapp|zoom/,
+  /winword|excel|powerpnt|outlook|onenote|wps|et|wpp|code(?: - insiders)?|codex|cursor|devenv|idea64|notepad(?:\+\+)?|typora|obsidian|notion/,
+  /cloudmusic|kugou|kwmusic|soda|qishui|lx-music-desktop|yesplaymusic|spotify|itunes|applemusic|foobar2000|aimp/,
+  /mpv|vlc|potplayermini(?:64)?|potplayer(?:64)?|mpc-hc(?:64)?|bilibili|douyin|obs64|snipaste|pixpin|sharex|bandicam/,
+  /aida64|hwinfo(?:64)?|cpuz|gpuz|msiafterburner|rtss|capframex/,
+  /steam(?:webhelper|service)?|epicgameslauncher|unrealcefsubprocess|battle\.net|agent|riotclientservices|riotclientux(?:render)?|wegame|tgp_daemon|rail/,
+  /eadesktop|eabackgroundservice|upc|galaxyclient|hyp|uu|uu_ball|leigod|qiyou|akspeedy/,
+  /everything|listary|utools|7zfm|winrar|bandizip|nanazip|qbittorrent|thunder|baidunetdisk|aliyundrive|idman/,
+  /taskmgr|powershell|pwsh|windowsterminal|cmd|conhost|wt|mintty/
+].map(group=>group.source).join('|')+')\\.exe$','i');
 function classify(p){
   if(!p||p.pid===process.pid||shellNames.test(path.basename(p.path))||/^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$/.test(p.cls))return 'shell';
   return nonGames.test(path.basename(p.path))?'app':'game';

@@ -114,7 +114,7 @@ namespace XingXu
         {
             try
             {
-                App.KillRunning();
+                App.KillRunning(dir);
                 App.StopPresentMon(dir);
                 try { App.KillBundledTTB(dir); } catch { }
                 Directory.CreateDirectory(dir);

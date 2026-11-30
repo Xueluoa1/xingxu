@@ -6,12 +6,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace XingXu
 {
     static class App
     {
-        public const string Name = "星叙", Version = "1.1.0", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
+        public const string Name = "星叙", Version = "1.1.1", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
         public const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\XingXu";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunApproved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -38,15 +39,30 @@ namespace XingXu
         }
 
         // 结束正在运行的星叙（含子进程），返回是否结束过
-        public static bool KillRunning()
+        public static bool KillRunning(string dir)
         {
             bool any = false;
             foreach (var p in Process.GetProcessesByName("XingXu"))
+            using (p)
             {
-                try { p.Kill(); p.WaitForExit(3000); any = true; } catch { }
+                try { p.Kill(); any = true; } catch { }
             }
-            if (any) Thread.Sleep(600);
+            // 主进程退出后，提权辅助进程会在管道断开时自行关闭采集器。
+            var timer = Stopwatch.StartNew();
+            while (timer.ElapsedMilliseconds < 3000 && (HasRunningXingXu() || CheckBundledPresentMon(dir, false)))
+            {
+                int remaining = 3000 - (int)timer.ElapsedMilliseconds;
+                if (remaining <= 0) break;
+                Thread.Sleep(Math.Min(150, remaining));
+            }
             return any;
+        }
+
+        static bool HasRunningXingXu()
+        {
+            var processes = Process.GetProcessesByName("XingXu");
+            foreach (var p in processes) p.Dispose();
+            return processes.Length != 0;
         }
 
         // 结束安装目录内的内置 TranslucentTB（不影响用户自己安装的那份）
@@ -64,27 +80,47 @@ namespace XingXu
             }
         }
 
-        // 仅清理此安装目录中的采集器以及星叙专用的 ETW 会话。
-        public static void StopPresentMon(string dir)
+        [DllImport("kernel32.dll")]
+        static extern SafeFileHandle OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(SafeFileHandle process, uint flags, StringBuilder path, ref int length);
+
+        static bool CheckBundledPresentMon(string dir, bool stop)
         {
             string target = Path.GetFullPath(Path.Combine(dir, @"resources\app\presentmon\PresentMon.exe"));
+            bool found = false;
             foreach (var p in Process.GetProcessesByName("PresentMon"))
             using (p)
+            using (var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, p.Id))
             {
-                try
-                {
-                    if (String.Equals(p.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase))
-                    { p.Kill(); p.WaitForExit(3000); }
-                }
+                if (handle.IsInvalid) continue;
+                var path = new StringBuilder(32768);
+                int length = path.Capacity;
+                if (!QueryFullProcessImageName(handle, 0, path, ref length) ||
+                    !String.Equals(path.ToString(), target, StringComparison.OrdinalIgnoreCase)) continue;
+                found = true;
+                if (!stop) continue;
+                try { p.Kill(); p.WaitForExit(3000); }
                 catch (System.ComponentModel.Win32Exception) { }
                 catch (InvalidOperationException) { }
             }
+            return found;
+        }
+
+        // 仅清理此安装目录中的采集器以及星叙专用的 ETW 会话。
+        public static void StopPresentMon(string dir)
+        {
+            CheckBundledPresentMon(dir, true);
             foreach (string name in new[] { "XingXuPresentMon", "XingXuPresentMonForeground" })
             {
-                var command = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "logman.exe"), "stop " + name + " -ets");
-                command.UseShellExecute = false;
-                command.CreateNoWindow = true;
-                using (var p = Process.Start(command)) { p.WaitForExit(3000); }
+                try
+                {
+                    var command = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "logman.exe"), "stop " + name + " -ets");
+                    command.UseShellExecute = false;
+                    command.CreateNoWindow = true;
+                    using (var p = Process.Start(command)) { p.WaitForExit(3000); }
+                }
+                catch { } // 精简版系统可能没有 logman，或已禁用它。
             }
         }
 

@@ -56,7 +56,7 @@ namespace XingXu
             try
             {
                 Step("正在退出星叙…", .1);
-                App.KillRunning();
+                App.KillRunning(dir);
                 App.StopPresentMon(dir);
                 try { App.KillBundledTTB(dir); } catch { }
                 Step("正在还原任务栏颜色…", .3);
