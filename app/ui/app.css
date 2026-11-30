@@ -73,3 +73,64 @@ html,body{background:transparent!important}
 .ph-empty small{color:rgba(255,255,255,.85);font-size:11.5px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .wg[data-t=photo].linked{cursor:pointer}
 .wg[data-t=photo].over{outline:2px dashed #7cc4ff;outline-offset:3px}
+
+/* 文件夹。桌面层保留小框的位置，展开面板始终由置顶层绘制。 */
+.wg.folder-source-hidden{opacity:0;pointer-events:none}
+.wg[data-t=folder]{container-type:size;cursor:pointer;touch-action:none}
+/* OLE 按实际像素查找目标窗口；透明封面与预览图标的空隙也需要有底色。 */
+.wg[data-t=folder]>.folder-face{background-color:rgba(0,0,0,.012)}
+.wg[data-t=folder].over,.folder-panel.over{outline:2px dashed var(--ac);outline-offset:-3px}
+.folder-face{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:5px;padding:8px;text-align:center;overflow:hidden;pointer-events:none}
+.folder-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.35}
+.folder-face small{font-size:.74em;opacity:.75}
+.folder-glyph{font-size:clamp(22px,28cqmin,64px);color:var(--ac)}
+.folder-mini{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr));gap:4px;
+  width:min(75cqw,calc(var(--cols)*52px));height:min(62cqh,calc(var(--rows)*52px));min-height:0}
+.folder-mini span{min-width:0;min-height:0;display:grid;place-items:center}
+.folder-mini picture,.folder-item picture{display:contents}
+.folder-mini img{width:100%;height:100%;max-width:48px;max-height:48px;object-fit:contain}
+.folder-mini .i{font-size:min(18cqmin,32px);color:var(--ac)}
+.wg[data-t=folder]:has(.has-cover)>.wimg,.wg.folder-panel.covered>.wimg{opacity:1}
+.wg[data-t=folder]:has(.has-cover)::before,.wg[data-t=folder]>.wimg::after,.folder-panel.covered::before{display:none}
+.folder-face.has-cover{justify-content:flex-end;padding:0}
+.folder-face.has-cover .folder-label{width:100%;padding:14px 8px 7px;background:linear-gradient(transparent,#0009);
+  color:white;opacity:0;transition:opacity .15s}
+.wg:is(:hover,:focus-visible) .has-cover .folder-label{opacity:1}
+#folderStage{position:fixed;inset:0;z-index:110;display:grid;place-items:center;isolation:isolate;background:rgb(14 16 25 / 26%)}
+#folderStage[hidden],#folderStage [hidden]{display:none}
+body:has(#folderStage:not([hidden])) #toast{pointer-events:none}
+.wg.folder-panel{position:absolute;display:flex;flex-direction:column;width:min(680px,100%);height:min(460px,100%);
+  transform:none;cursor:default;box-shadow:0 18px 60px #10132245;outline:none}
+.folder-panel>header,.folder-panel>footer,.folder-grid{position:relative;z-index:2}
+.folder-panel>header,.folder-panel>footer{display:flex;align-items:center;gap:8px;padding:12px clamp(10px,3vw,22px)}
+.folder-panel>header{border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.folder-panel>footer{margin-top:auto;border-top:1px solid color-mix(in srgb,currentColor 10%,transparent)}
+.folder-panel button,.folder-title{color:inherit;font:inherit;background:transparent;border:0;border-radius:7px}
+.folder-panel button{cursor:pointer}
+.folder-title{flex:1;min-width:0;font-size:1.2em;font-weight:600;padding:5px;user-select:text}
+.folder-tools{display:flex;gap:4px}
+.folder-tools button{display:grid;place-items:center;width:32px;height:32px}
+.folder-panel button:hover,.folder-title:hover{background:color-mix(in srgb,currentColor 11%,transparent)}
+.folder-panel :is(button,input):focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
+.folder-panel button:active{transform:scale(.97)}
+.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,min(84px,100%));
+  align-content:start;gap:8px;padding:16px;min-height:0;flex:1;overflow:auto}
+.folder-item{display:flex;flex-direction:column;align-items:center;gap:6px;padding:9px 4px;min-width:0}
+.folder-item img,.folder-item>.i{width:48px;height:48px;flex:none;object-fit:contain;line-height:48px;font-size:48px}
+.folder-panel .folder-item:active{transform:none}
+.folder-item span{max-width:100%;font-size:12px;line-height:16px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.folder-empty{grid-column:1/-1;align-self:center;text-align:center;opacity:.75}
+.folder-grid:has(.folder-empty){align-content:center}
+.folder-panel>footer button{padding:6px 10px;font-weight:500}
+.folder-panel.covered{color:white;text-shadow:0 1px 4px #000b}
+.folder-panel.covered>.wimg::after{background:rgb(0 0 0 / var(--dim,.32))}
+.folder-panel.covered :is(button,input){text-shadow:inherit}
+.folder-panel.covered :is(header,footer){background:linear-gradient(90deg,#0004,#0001)}
+.folder-item.dragging{opacity:.45}
+.folder-item.drop-before{box-shadow:inset 3px 0 var(--ac)}
+.folder-item.drop-after{box-shadow:inset -3px 0 var(--ac)}
+.folder-item-menu{position:absolute;z-index:5;display:grid;padding:4px;border-radius:10px;background:#272830;color:white;box-shadow:0 6px 24px #0004}
+.folder-item-menu button{text-align:left;padding:7px 12px}
+#folderStage.closing .folder-panel>*:is(header,footer,.folder-grid,.folder-item-menu){pointer-events:none}
+@media(prefers-reduced-motion:reduce){.folder-face.has-cover .folder-label{transition:none}}

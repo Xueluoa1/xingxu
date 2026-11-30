@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 
 const VERSION = require('./package.json').version;
 app.setName('星叙');
@@ -21,7 +21,7 @@ const TMP = path.join(UD, 'tmp');
 const TaskbarColor = require('./tbcolor');
 const tbc = new TaskbarColor(path.join(UD, 'taskbar-backup.txt'));
 const TTB = require('./ttb');
-const ttb = new TTB(path.join(__dirname, 'ttb'), path.join(UD, 'ttb-backup.json'), names => (N ? N.processPath(names) : ''));
+const ttb = new TTB(path.join(__dirname, 'ttb'), path.join(UD, 'ttb-backup.json'));
 
 // 卸载程序调用：还原任务栏后退出
 if (process.argv.includes('--restore-taskbar')) {
@@ -81,9 +81,37 @@ function migrate(o) {
   }
   return o;
 }
+let imageCleanupEnabled = false;
 function loadState() {
-  try { const o = JSON.parse(fs.readFileSync(CFG, 'utf8')); if (o && o.v === 1) return migrate(o); } catch (_) {}
+  try {
+    const o = JSON.parse(fs.readFileSync(CFG, 'utf8'));
+    if (o && o.v === 1) { imageCleanupEnabled = true; return migrate(o); }
+  } catch (e) { imageCleanupEnabled = e.code === 'ENOENT'; }
   return defState();
+}
+// 上传与窗口提交配置是两条 IPC。先保护新图，直到引用已落盘；中途退出留下的图在下次启动时回收。
+const pendingImages = new Set();
+const managedImageExtension = /\.(jpe?g|png|gif|bmp|webp|avif|ico)$/i;
+let lastImageRefs;
+function collectImages() {
+  if (!imageCleanupEnabled || !Array.isArray(S.widgets) || !S.settings) return;
+  const refs = new Set();
+  for (const value of [S.settings.frostImg, ...S.widgets.map(w => w?.s?.img)]) {
+    if (typeof value !== 'string' || !value) continue;
+    const file = /^file:/i.test(value) ? fileURLToPath(value) : path.resolve(IMG, value);
+    if (path.dirname(file).toLowerCase() === IMG.toLowerCase()) refs.add(path.basename(file).toLowerCase());
+  }
+  for (const name of refs) pendingImages.delete(name);
+  const key = JSON.stringify([...refs].sort());
+  if (key === lastImageRefs || fs.lstatSync(IMG).isSymbolicLink()) return;
+  let complete = true;
+  for (const entry of fs.readdirSync(IMG, { withFileTypes: true })) {
+    const name = entry.name.toLowerCase();
+    if (!entry.isFile() || !managedImageExtension.test(name) || refs.has(name) || pendingImages.has(name)) continue;
+    try { fs.unlinkSync(path.join(IMG, entry.name)); }
+    catch (e) { if (e.code !== 'ENOENT') complete = false; }
+  }
+  lastImageRefs = complete ? key : undefined;
 }
 let saveTimer = null;
 function flushState() {
@@ -92,6 +120,7 @@ function flushState() {
   try {
     fs.writeFileSync(CFG + '.tmp', JSON.stringify(S));
     fs.renameSync(CFG + '.tmp', CFG);
+    collectImages();
   } catch (e) { console.error(e); }
 }
 function saveState() {
@@ -216,6 +245,7 @@ function overlay(role) {
     b.showInactive();
   });
   if (role === 'desk') b.on('focus', () => N.pinToDesktop(b));
+  if (role === 'deskTop') b.on('blur', () => dismissFolder(b));
   return b;
 }
 // 桌面层窗口始终压在普通窗口之下：层级变化后（WM_WINDOWPOSCHANGED）在下一轮事件循环里放回桌面层。
@@ -263,12 +293,21 @@ function openCC(page) {
 }
 
 /* ---------------- 鼠标穿透：光标在插件上时接收鼠标，其余区域穿透到桌面 ---------------- */
+function dismissFolder(b) {
+  if (b._hit.folder && !b._folderPicker) b.webContents.send('relay:dismissFolder', b._hit.folder);
+}
 function hitLoop() {
   const pt = screen.getCursorScreenPoint();
   for (const k of ['desk', 'deskTop', 'bar']) {
     const b = W[k]; if (!b || b.isDestroyed() || !b.isVisible()) continue;
     const bb = b.getBounds(), x = pt.x - bb.x, y = pt.y - bb.y, h = b._hit;
     const inside = x >= 0 && y >= 0 && x < bb.width && y < bb.height;
+    // 部分任务栏空白区域不会改变前台窗口。仅在文件夹展开时检查外部新按下的左键。
+    if (k === 'deskTop' && h.folder) {
+      const down = N.leftButtonDown();
+      if (!inside && down && b._folderButton === false) dismissFolder(b);
+      b._folderButton = down;
+    } else b._folderButton = undefined;
     const want = h.capture || (inside && h.rects.some(r => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]));
     if (want === !b._ignore) continue;
     b._ignore = !want;
@@ -600,10 +639,28 @@ ipcMain.on('widget:geometry', (e, { id, x, y, w, h }) => {
 });
 ipcMain.on('env:get', e => { e.returnValue = { ...env(), media, weathers }; });
 ipcMain.on('relay', (e, { to, ch, data }) => {
-  if (to === 'main') { if (ch === 'cc') openCC(data); return; }
+  if (to === 'main') { if (ch === 'cc') openCC(data);
+    if (ch === 'focusFolder' && e.sender === W.deskTop?.webContents && S.on.widgets && !fullscreen.desk && S.widgets.some(w => w.type === 'folder' && w.id === data && w.vis)) W.deskTop.focus();
+    return; }
   for (const k in W) { const b = W[k]; if (b && !b.isDestroyed() && b.webContents !== e.sender && (to === 'all' || to === k || (to === 'desks' && k.startsWith('desk')))) b.webContents.send('relay:' + ch, data); }
 });
 ipcMain.on('hit', (e, h) => { const b = BrowserWindow.fromWebContents(e.sender); if (b) { b._hit = h; hitLoop(); } });
+ipcMain.handle('folder:pick', async (e, token, kind) => {
+  const b = W.deskTop;
+  if (!b || e.sender !== b.webContents || !token || b._hit.folder !== token || b._folderPicker || !['cover','files'].includes(kind)) return [];
+  const cover = kind === 'cover';
+  b._folderPicker = true;
+  try {
+    const options = cover
+      ? { title:'选择文件夹封面', properties:['openFile','dontAddToRecent'], filters:[{name:'图片',extensions:['jpg','jpeg','jfif','png','gif','webp','bmp','avif','svg','ico']}] }
+      : { title:'添加文件', properties:['openFile','multiSelections','dontAddToRecent'] };
+    const result = await dialog.showOpenDialog(b, options);
+    if (result.canceled || b.isDestroyed() || b._hit.folder !== token) return [];
+    return cover ? result.filePaths.map(p => pathToFileURL(p).href) : result.filePaths;
+  } finally {
+    b._folderPicker = false;
+  }
+});
 ipcMain.on('media:cmd', (_e, c) => {
   if (!mediaProc || !['play', 'next', 'prev'].includes(c)) return;
   mediaProc.stdin.write(c + '\n');
@@ -624,12 +681,13 @@ ipcMain.on('open', (_e, p) => {
   else shell.openPath(p);
 });
 ipcMain.on('url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
-const { fileIcon, refreshOrganizerIcons } = require('./file-icons');
-ipcMain.handle('icon', (_e, p) => fileIcon(p));
+const { fileIcon, iconEntry, refreshOrganizerIcons } = require('./file-icons');
+ipcMain.handle('icon', (_e, p, withSizes) => withSizes ? iconEntry(p) : fileIcon(p));
 ipcMain.handle('img:save', (_e, d) => {
   const m = /^data:image\/(\w+);base64,(.+)$/.exec(d || ''); if (!m) return '';
   const f = path.join(IMG, uid() + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]));
-  fs.writeFileSync(f, Buffer.from(m[2], 'base64'));
+  fs.writeFileSync(f, Buffer.from(m[2], 'base64'), {flag:'wx'});
+  pendingImages.add(path.basename(f).toLowerCase());
   return pathToFileURL(f).href;
 });
 ipcMain.on('win', (e, c) => {
@@ -645,19 +703,28 @@ ipcMain.handle('cfg:export', async e => {
 ipcMain.handle('cfg:import', async e => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
   if (r.canceled) return null;
-  try { const o = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); if (o.v !== 1) return false; S = migrate(o); refreshOrganizerIcons(S); applyState(null); return true; } catch (_) { return false; }
+  try {
+    const o = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (o.v !== 1 || !Array.isArray(o.widgets) || !o.settings) return false;
+    const next = migrate(o);
+    await refreshOrganizerIcons(next);
+    S = next;
+    imageCleanupEnabled = true;
+    applyState(null);
+    return true;
+  } catch (_) { return false; }
 });
-ipcMain.handle('cfg:reset', () => { S = defState(); applyState(null); return true; });
+ipcMain.handle('cfg:reset', () => { S = defState(); imageCleanupEnabled = true; applyState(null); return true; });
 ipcMain.on('quit', () => app.quit());
 ipcMain.on('tb:heal', () => { clearTimeout(healTimer); healTimer = null; if (S.on.tb && useTTB() && !healing) { healing = true; ttb.reapply(S.tb, { maxNormal: S.settings.tbFullNormal !== false, sysLight: tbc.systemLight() }).then(r => { tbResult = r; broadcast('env', env()); }).catch(() => {}).finally(() => { healing = false; }); } });
 
 /* ---------------- 生命周期 ---------------- */
 let quitting = false;
 app.on('second-instance', () => openCC());
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   N = require('./native');
   S = loadState();
-  if (refreshOrganizerIcons(S)) flushState();
+  if (await refreshOrganizerIcons(S)) flushState();
   syncWallpaper();
   setInterval(syncWallpaper, 10000);
   W.desk = overlay('desk');
@@ -691,7 +758,16 @@ if (DEBUG) {
   process.on('exit', c => console.log('[main] exit', c));
 }
 app.on('window-all-closed', () => {}); // 常驻托盘
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', e => {
+  if (ttb.pendingShellLaunch) {
+    e.preventDefault();
+    if (!quitting) {
+      // 外壳转交完成后再走 will-quit 的常规还原，避免漏掉正在启动的内置进程。
+      ttb.pendingShellLaunch.done.then(() => app.quit());
+    }
+  }
+  quitting = true;
+});
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   flushState();

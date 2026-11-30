@@ -4,12 +4,20 @@ $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTaskG = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Await($op, [Type]$t) { $task = $asTaskG.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(3000); $task.Result }
+function Await($op, [Type]$t) {
+  if ($null -eq $op) { return $null }
+  try {
+    $task = $asTaskG.MakeGenericMethod($t).Invoke($null, @($op))
+    if (-not $task.Wait(3000)) { return $null }
+    return $task.Result
+  } catch { return $null } # Wait 在任务失败或被取消时抛出异常
+}
 
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
 [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+if ($null -eq $mgr) { exit 1 }
 
 # 标准输入用原始流异步读取，不阻塞主循环
 $stdin = [Console]::OpenStandardInput(); $buf = New-Object byte[] 1024; $pend = ''
@@ -17,15 +25,28 @@ $readTask = $stdin.ReadAsync($buf, 0, 1024)
 $lastKey = ''; $thumb = ''; $n = 0
 
 function SaveThumb($props) {
+  $s = $ns = $fs = $null
   try {
     if (-not $props.Thumbnail) { return '' }
     $s = Await ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-    $ns = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($s)
+    if ($null -eq $s) { return '' }
+    # Windows PowerShell 有时只暴露 __ComObject，显式选择 WinRT 随机访问流重载。
+    $streamType = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+    $adapter = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStream', [Type[]]@($streamType))
+    $ns = $adapter.Invoke($null, @($s))
     $script:n++
     $f = Join-Path $thumbDir ("cover" + ($script:n % 2) + ".img")
-    $fs = [System.IO.File]::Create($f); $ns.CopyTo($fs); $fs.Close(); $ns.Close()
+    $fs = [System.IO.File]::Create($f)
+    $ns.CopyTo($fs)
     return $f
   } catch { return '' }
+  finally {
+    try { if ($fs) { $fs.Dispose() } }
+    finally {
+      if ($ns) { $ns.Dispose() }
+      elseif ($s) { [IDisposable].GetMethod('Dispose').Invoke($s, @()) }
+    }
+  }
 }
 
 while ($true) {
@@ -55,7 +76,7 @@ while ($true) {
   $rx = 0; $tx = 0
   foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
     if ($ni.OperationalStatus -ne 'Up' -or $ni.NetworkInterfaceType -eq 'Loopback') { continue }
-    $st = $ni.GetIPv4Statistics(); $rx += $st.BytesReceived; $tx += $st.BytesSent
+    $st = $ni.GetIPStatistics(); $rx += $st.BytesReceived; $tx += $st.BytesSent
   }
   $o = [ordered]@{ net = @{ rx = $rx; tx = $tx }; media = $null }
   $ses = $mgr.GetCurrentSession()

@@ -4,7 +4,7 @@ function setP(path,v){const ks=path.split('.'),l=ks.pop();ks.reduce((o,k)=>o[k]?
 const curW=()=>S.widgets.find(x=>x.id===selW),curT=()=>S.tbw.find(x=>x.id===selT);
 function setDir(w,v){w.s.dir=v;if((v==='v'&&w.w>w.h)||(v==='h'&&w.h>w.w)){const t=w.w;w.w=Math.max(80,w.h);w.h=Math.max(70,t)}}
 function applyKey(k,v){
-  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(f==='city')w.city=v;else w.s[f]=v}
+  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose'].includes(f))w[f]=v;else w.s[f]=v}
   else if(k.startsWith('t.'))curT()[k.slice(2)]=v;
   else setP(k,v);
   save();
@@ -19,7 +19,7 @@ P.addEventListener('change',ev=>{const t=ev.target;
   if(t.dataset.wh){const w=curW(),v=+t.value;if(v){w[t.dataset.wh]=clamp(Math.round(v),t.dataset.wh==='w'?80:70,t.dataset.wh==='w'?ENV.wa.width:ENV.wa.height);save()}t.value=Math.round(w[t.dataset.wh]);return}
   if(t.dataset.sel)applyKey(t.dataset.sel,t.value);
   if(t.dataset.lnk){setLink(curW(),t.value);return}
-  if(t.dataset.txt){if(t._picked&&t._picked===t.value){t._picked=null;return}applyKey(t.dataset.txt,t.value.trim());toast(IC.check,'已保存')}
+  if(t.dataset.txt){if(t._picked&&t._picked===t.value){t._picked=null;return}applyKey(t.dataset.txt,t.value.trim());if(t.dataset.txt==='w.title'){const name=P.querySelector('.wlist .r.on .nm');if(name)name.firstChild.textContent=(curW().title||'文件夹')+' '}toast(IC.check,'已保存')}
   if(['w.bg','w.ac','t.tc','t.icc','t.nc','ly.c','ly.hc','tb.c1'].includes(t.dataset.col))renderPage()});
 P.addEventListener('keydown',ev=>{const t=ev.target;
   if(t.dataset.city&&!ev.isComposing){const l=t.nextElementSibling,its=[...l.children],i=its.findIndex(x=>x.classList.contains('on'));
@@ -38,7 +38,7 @@ P.addEventListener('focusout',ev=>{if(ev.target.dataset.city)ev.target.nextEleme
 P.addEventListener('mousedown',ev=>{const b=ev.target.closest('.csug b');if(!b)return;ev.preventDefault();cityPick(b.parentElement.previousElementSibling,b.textContent)});
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
-  if(x=q('[data-sw]')){const k=x.dataset.sw;applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');if(k==='on.tb')setTimeout(renderPage,600);return}
+  if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');if(k==='on.tb')setTimeout(renderPage,600);return}
   if(x=q('.seg b')){const k=x.parentElement.dataset.seg;let v=x.dataset.v;if(k==='clock.h24')v=v==='true';if(k==='tb.fill'&&v!==S.tb.fill)S.tb.op=v==='clear'?0:60;applyKey(k,v);renderPage();if(k==='w.fit'&&v==='cover'&&curW().s.img)openCrop(curW());return}
   if(x=q('[data-ck]')){const k=x.dataset.ck;applyKey(k,!getP(k));renderPage();return}
   if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='global'){S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
@@ -46,7 +46,8 @@ P.addEventListener('click',async ev=>{
   if(x=q('[data-pal]')){S.tb.c1=x.dataset.pal;S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-add]')){const t=x.dataset.add,d=WTYPES[t];
     const w={id:uid(),type:t,x:Math.round(ENV.wa.width/2-d.w/2+Math.random()*80),y:Math.round(ENV.wa.height/2-d.h/2+Math.random()*60),w:d.w,h:d.h,vis:true,top:false,lock:false,s:newStyle()};
-    if(t==='launch'||t==='organizer')w.items=[];S.widgets.push(w);selW=w.id;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';save();renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
+    if(t==='folder'){w.s.fit='cover';w.s.imgDim=32}
+    if(t==='launch'||t==='organizer'||t==='folder')w.items=[];S.widgets.push(w);selW=w.id;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';save();renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
   if(x=q('[data-wt]')){const w=S.widgets.find(o=>o.id===x.closest('[data-pick]').dataset.pick),a=x.dataset.wt;
     if(a==='vis')w.vis=!w.vis;if(a==='top')w.top=!w.top;if(a==='lock')w.lock=!w.lock;if(a==='del'){S.widgets=S.widgets.filter(o=>o!==w);if(selW===w.id)selW=null}
     save();renderPage();return}
@@ -103,12 +104,13 @@ $('#lrcFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(
   if(!parseLrc(t).length){toast(IC.warn,'未识别到有效的 LRC 时间轴');return}
   if(await X.lyricBind(t))toast(IC.check,`已为「${esc(LIVE.media?.title||'')}」绑定歌词：${esc(f.name)}`)};
 $('#imgFile').onchange=e=>{const f=e.target.files[0];e.target.value='';const w=curW();if(!f||!w)return;
-  const ph=w.type==='photo',png=ph&&/png|gif|webp/i.test(f.type);
+  const id=w.id,ph=w.type==='photo',png=(ph||w.type==='folder')&&/png|gif|webp/i.test(f.type);
   const img=new Image();img.onload=async()=>{
     const k=Math.min(1,(ph?2560:1600)/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);
     const url=await X.saveImage(png?c.toDataURL('image/png'):c.toDataURL('image/jpeg',.92));if(!url){toast(IC.warn,'图片保存失败');return}
-    const fit=w.s.fit||'cover';Object.assign(w.s,{img:url,iw:c.width,ih:c.height,crop:{cx:.5,cy:.5,z:1},fit});if(ph)w.s.imgDim=0;else if(w.s.imgDim==null)w.s.imgDim=25;
+    const w=S.widgets.find(item=>item.id===id);if(!w)return;
+    const fit=w.s.fit||'cover';Object.assign(w.s,{img:url,iw:c.width,ih:c.height,crop:{cx:.5,cy:.5,z:1},fit});if(ph)w.s.imgDim=0;else if(w.s.imgDim==null)w.s.imgDim=w.type==='folder'?32:25;
     save();renderPage();toast(IC.img,`已为「${WTYPES[w.type].n}」填充图片`);if(fit==='cover')openCrop(w)};
   img.onerror=()=>toast(IC.warn,'无法读取该图片');img.src=URL.createObjectURL(f)};
 

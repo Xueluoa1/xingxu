@@ -15,6 +15,8 @@ const GetWindowLongPtrW = user32.func('intptr __stdcall GetWindowLongPtrW(HWND h
 const SetWindowPos = user32.func('bool __stdcall SetWindowPos(HWND h, intptr after, int x, int y, int cx, int cy, uint flags)');
 const GetWindowRect = user32.func('bool __stdcall GetWindowRect(HWND h, _Out_ RECT *r)');
 const GetForegroundWindow = user32.func('HWND __stdcall GetForegroundWindow()');
+const GetAsyncKeyState = user32.func('short __stdcall GetAsyncKeyState(int key)');
+function leftButtonDown() { return (GetAsyncKeyState(1) & 0x8000) !== 0; }
 const GetClassNameW = user32.func('int __stdcall GetClassNameW(HWND h, _Out_ uint16_t *buf, int n)');
 const GetShellWindow = user32.func('HWND __stdcall GetShellWindow()');
 const SetWindowCompositionAttribute = user32.func('bool __stdcall SetWindowCompositionAttribute(HWND h, WINDOWCOMPOSITIONATTRIBDATA *d)');
@@ -160,20 +162,67 @@ const EnumProcesses = psapi.func('bool __stdcall EnumProcesses(_Out_ uint32_t *i
 const OpenProcess = koffi.load('kernel32.dll').func('intptr __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)');
 const CloseHandle = koffi.load('kernel32.dll').func('bool __stdcall CloseHandle(intptr h)');
 const QueryFullProcessImageNameW = koffi.load('kernel32.dll').func('bool __stdcall QueryFullProcessImageNameW(intptr h, uint32 flags, _Out_ uint16_t *buf, _Inout_ uint32_t *size)');
-function processPath(names) {
-  const want = names.map(n => n.toLowerCase());
+const appModel = koffi.load('kernel32.dll');
+const GetCurrentPackageFullName = appModel.func('long __stdcall GetCurrentPackageFullName(_Inout_ uint32_t *length, void *name)');
+const GetPackagesByPackageFamily = appModel.func('long __stdcall GetPackagesByPackageFamily(str16 family, _Inout_ uint32_t *count, void *names, _Inout_ uint32_t *length, void *buffer)');
+function hasPackageIdentity() {
+  return GetCurrentPackageFullName([0], null) === 122; // ERROR_INSUFFICIENT_BUFFER：有包名
+}
+function isPackageInstalled(family) {
+  const count = [0];
+  const result = GetPackagesByPackageFamily(family, count, null, [0], null);
+  return (result === 0 || result === 122) && count[0] > 0;
+}
+function imagePath(handle, buffer = new Uint16Array(32768)) {
+  const size = [buffer.length];
+  return QueryFullProcessImageNameW(handle, 0, buffer, size)
+    ? String.fromCharCode(...buffer.subarray(0, size[0])) : '';
+}
+function findProcesses(matches, firstOnly = false) {
+  const found = [];
+  const buffer = new Uint16Array(32768);
   const ids = new Uint32Array(4096), need = [0];
-  if (!EnumProcesses(ids, ids.byteLength, need)) return '';
+  if (!EnumProcesses(ids, ids.byteLength, need)) return found;
   for (let i = 0; i < need[0] / 4; i++) {
     const h = OpenProcess(0x1000, false, ids[i]); // PROCESS_QUERY_LIMITED_INFORMATION
     if (!h) continue;
-    const buf = new Uint16Array(1024), size = [1024];
-    let p = '';
-    if (QueryFullProcessImageNameW(h, 0, buf, size)) p = String.fromCharCode(...buf.slice(0, size[0]));
-    CloseHandle(h);
-    if (p && want.includes(p.split('\\').pop().toLowerCase())) return p;
+    try {
+      const p = imagePath(h, buffer);
+      if (p && matches(p)) {
+        found.push({ pid: ids[i], path: p });
+        if (firstOnly) break;
+      }
+    } finally { CloseHandle(h); }
   }
-  return '';
+  return found;
+}
+function processPath(names) {
+  const want = names.map(n => n.toLowerCase());
+  return findProcesses(p => want.includes(p.split('\\').pop().toLowerCase()), true)[0]?.path || '';
+}
+const TerminateProcess = koffi.load('kernel32.dll').func('bool __stdcall TerminateProcess(intptr h, uint32 code)');
+const GetWindowThreadProcessId = user32.func('uint32 __stdcall GetWindowThreadProcessId(HWND h, _Out_ uint32_t *pid)');
+const RegisterWindowMessageW = user32.func('uint32 __stdcall RegisterWindowMessageW(str16 name)');
+const PostMessageW = user32.func('bool __stdcall PostMessageW(HWND h, uint32 msg, uintptr w, intptr l)');
+function controlTTB(proc, action) {
+  // 在同一个打开的进程句柄上核对路径并操作，防止查找后 PID 被复用。
+  const h = OpenProcess(action === 'stop' ? 0x1001 : 0x1000, false, proc.pid);
+  if (!h) return false;
+  try {
+    if (imagePath(h).toLowerCase() !== proc.path.toLowerCase()) return false;
+    if (action === 'stop') return !!TerminateProcess(h, 0);
+    const refresh = action === 'refresh';
+    const msg = refresh ? RegisterWindowMessageW('TaskbarCreated') : 0x10; // WM_CLOSE
+    const cls = refresh ? 'TTB_WorkerWindow' : 'TrayWindow';
+    let window = null;
+    while (msg && (window = FindWindowExW(null, window, cls, null))) {
+      const pid = [0];
+      GetWindowThreadProcessId(window, pid);
+      // 让 TTB 在自己的消息循环里刷新 XAML；同步发送会限制接收线程的 COM 调用。
+      if (pid[0] === proc.pid) return !!PostMessageW(window, msg, 0, 0);
+    }
+    return false;
+  } finally { CloseHandle(h); }
 }
 
-module.exports = { wallpaperPath, monitorIds, processPath, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf };
+module.exports = { wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };

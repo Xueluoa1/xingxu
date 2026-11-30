@@ -19,6 +19,7 @@ const WTYPES={
   lyrics:{n:'歌词显示',ic:'',c:'#ff6b9a',d:'自动匹配歌词，随播放进度滚动',w:360,h:300},
   todo:{n:'待办',ic:'',c:'#3a8ee6',d:'快速记事、勾选完成或删除',w:300,h:250},
   launch:{n:'快捷启动',ic:'',c:'#8a63d2',d:'Dock 栏：把桌面快捷方式或文件拖进来，自动均分间距；可添加多个',w:420,h:96},
+  folder:{n:'文件夹',ic:'\uE838',c:'#b07738',d:'点击展开，按项目整理文件、文件夹与快捷方式',w:136,h:136},
   organizer:{n:'收纳盒',ic:'\uE8B7',c:'#347a82',d:'拖入文件、程序或快捷方式，双击图标打开；随盒子尺寸自动排列',w:320,h:320},
   calendar:{n:'日历',ic:'',c:'#e57a3a',d:'月历视图，周末标识',w:300,h:290},
   fps:{n:'FPS 显示',ic:'',c:'#e0457b',d:'桌面插件层的实时帧率与帧耗时',w:250,h:150},
@@ -91,7 +92,11 @@ const WEEK=d=>'周'+WK[new Date(d+'T00:00').getDay()];
 /* 相框绑定路径：{p 路径, n 名称, icon 图标}；未绑定为 null */
 async function linkOf(p){p=String(p||'').trim().replace(/^"(.*)"$/,'$1');if(!p)return null;
   const n=p.replace(/[\\/]+$/,'').split(/[\\/]/).pop().replace(/\.(lnk|url|exe)$/i,'')||p;
-  let icon='';try{icon=await X.iconFor(p)}catch(_){}return{p,n,icon}}
+  return {p,n,...await itemIcon(p)}}
+async function itemIcon(p){
+  try{return await X.iconFor(p,true)}catch(_){}
+  return {icon:''};
+}
 
 /* 任务栏「待办提醒」可选图标（Segoe Fluent Icons） */
 const NOTIFY_ICONS=[['\uEA8F','铃铛'],['\uE73A','勾选框'],['\uE9D5','清单'],['\uE787','日历'],['\uE734','星标'],['\uE7C1','旗帜'],['\uE823','时钟'],['\uE8BD','消息']];

@@ -1,16 +1,21 @@
 /* =================== 桌面插件层（desk：贴桌面；deskTop：置顶） =================== */
 const ROLE=X.role,DBG=X.debug;
 const L=$('#layer');
-let selW=null,drag=null,menuOpen=false,cropOpen=false,dndInside=false;
+let selW=null,drag=null,menuOpen=false,cropOpen=false,dndInside=false,folderOpen=false;
+let hiddenFolder=null;
 const mine=w=>(w.top||(w.type==='lyrics'&&S.ly.top))?ROLE==='deskTop':ROLE==='desk';
 const ox=()=>ENV.wa.x-ENV.bounds.x,oy=()=>ENV.wa.y-ENV.bounds.y;
 
 /* ---- 点击区域上报：光标在插件、菜单上时窗口接收鼠标，其他位置穿透到桌面 ---- */
 let hitRaf=0;
-function reportHit(){cancelAnimationFrame(hitRaf);hitRaf=requestAnimationFrame(()=>{
-  const r=[...L.querySelectorAll('.wg')].map(e=>{const b=e.getBoundingClientRect();return[b.left-4,b.top-4,b.width+8,b.height+8]});
+function reportHit(immediate=false){
+  cancelAnimationFrame(hitRaf);
+  const publish=()=>{
+  const r=[...L.querySelectorAll('.wg:not(.folder-source-hidden)')].map(e=>{const b=e.getBoundingClientRect();return[b.left-4,b.top-4,b.width+8,b.height+8]});
   const c=$('#ctx');if(c.style.display==='block'){const b=c.getBoundingClientRect();r.push([b.left,b.top,b.width,b.height])}
-  X.hit({rects:r,capture:!!(drag||cropOpen||menuOpen||dndInside)})})}
+  X.hit({rects:r,capture:!!(drag||cropOpen||menuOpen||dndInside||folderOpen),folder:folderOpen ? folderSession.token : null})};
+  if(immediate)publish();else hitRaf=requestAnimationFrame(publish);
+}
 
 // 保留拖动时允许的部分越界。当前屏幕太小时，仅临时把插件移到可见范围内。
 function visiblePosition(w) {
@@ -20,6 +25,7 @@ function visiblePosition(w) {
   return { x, y };
 }
 function renderWidgets(){
+  clearFolderDrag();
   L.querySelectorAll('.wg').forEach(e=>e.remove());
   if(S.on.widgets)S.widgets.forEach(w=>{
     if(!w.vis||!mine(w))return;
@@ -31,10 +37,10 @@ function renderWidgets(){
 }
 function cropBox(w,W,H){const s=w.s,iw=s.iw,ih=s.ih,c=s.crop||{cx:.5,cy:.5,z:1};const sc=Math.max(W/iw,H/ih)*c.z,bw=iw*sc,bh=ih*sc;
   return{bw,bh,x:clamp(W/2-c.cx*bw,W-bw,0),y:clamp(H/2-c.cy*bh,H-bh,0)}}
-function placeImg(w,im){
+function placeImg(w,im,width=w.w,height=w.h){
   if(w.s.fit==='stretch'){im.style.backgroundSize='100% 100%';im.style.backgroundPosition='center';return}
   if(!w.s.iw){im.style.backgroundSize='cover';im.style.backgroundPosition='center';return}
-  const b=cropBox(w,w.w,w.h);im.style.backgroundSize=`${b.bw}px ${b.bh}px`;im.style.backgroundPosition=`${b.x}px ${b.y}px`}
+  const b=cropBox(w,width,height);im.style.backgroundSize=`${b.bw}px ${b.bh}px`;im.style.backgroundPosition=`${b.x}px ${b.y}px`}
 // 玻璃风格：用壁纸副本模拟磨砂（按插件在屏幕上的位置对齐）
 function placeFrost(w,e,{x,y}=visiblePosition(w)){
   // 动态壁纸软件无法被读取：用户指定了磨砂背景图片时优先使用它
@@ -52,9 +58,19 @@ function styleWidget(w,e){
   e.className=`wg p-${p}${w.lock||S.settings.lockAll?' locked':''}${selW===w.id?' sel':''}`;
   const pos=visiblePosition(w);
   Object.assign(e.style,{left:pos.x+'px',top:pos.y+'px',width:w.w+'px',height:w.h+'px',zIndex:5});
+  applyWidgetSurface(w,e);
+  e.classList.toggle('folder-source-hidden',w.id===hiddenFolder);
+  e.dataset.t=w.type;
+  styleWidgetLayers(w,e,pos);
+}
+function applyWidgetSurface(w,e){
+  const p=effPreset(w);
   e.style.setProperty('--op',w.s.op/100);e.style.setProperty('--ac',w.s.ac||PRESET_AC[p]);
   e.style.setProperty('--r',(w.s.r??PRESET_R[p])+'px');e.style.setProperty('--fs',(14*w.s.fs/100)+'px');e.style.setProperty('--wf',`"${w.s.font}"`);
-  e.style.background=w.s.bg?hexA(w.s.bg,w.s.op/100):'';e.dataset.t=w.type;
+  e.style.background=w.s.bg?hexA(w.s.bg,w.s.op/100):'';
+}
+function styleWidgetLayers(w,e,pos){
+  const p=effPreset(w);
   let im=e.querySelector(':scope>.wimg');
   if(w.type==='photo'){const pk=(w.s.img?'i':'')+(w.link?'l:'+w.link.p:'');if(e.dataset.pk!==pk){e.dataset.pk=pk;mountWidget(w,e)}e.title=w.link?'双击打开：'+w.link.n:'';e.classList.toggle('linked',!!w.link)}
   if(w.s.img){if(!im){im=document.createElement('div');im.className='wimg';e.prepend(im)}
@@ -102,6 +118,7 @@ function mountWidget(w,e){
     case 'todo':h=`<div class="in">${head}<div class="todo-in"><input placeholder="添加待办，回车保存" data-k="tin"></div><ul class="todo-list" data-k="tl"></ul></div>`;break;
     case 'launch':case 'sysentry':h=dockHTML(w);break;
     case 'calendar':h=calHTML();break;
+    case 'folder':h=folderPreview(w);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','展开'+(w.title||'文件夹'));break;
     case 'organizer':h=organizerHTML(w,head);break;
     case 'photo':h=w.s.img?'':w.link?`<div class="ph-link">${w.link.icon?`<img src="${w.link.icon}" alt="">`:`<i class="i">${IC.file}</i>`}<span>${esc(w.link.n)}</span></div>`:`<div class="ph-empty"><span data-a="photoUp"><i class="i">${t.ic}</i>点击上传图片</span><small>也可以把程序或文件拖进来，绑定后双击打开</small></div>`;break;
   }

@@ -75,6 +75,7 @@ function loop(n){const raw=(n-last)/1000,dt=Math.min(.2,raw);last=n;
   const busy=L.querySelector('[data-k=fps]')||(LIVE.media&&LIVE.media.playing&&L.querySelector('.bars'));
   if(busy)requestAnimationFrame(loop);else setTimeout(()=>requestAnimationFrame(loop),240)}
 window.onLive=k=>{
+  if(k==='env'||k==='pause')syncFolderEnvironment();
   if(k==='lyrics'){qa('.wg').forEach(fillLyrics);onLine(true)}
   if(k==='media'){updateMedia();if(!LIVE.lines.length){qa('.wg').forEach(fillLyrics);onLine(true)}else onLine()}
   if(k==='sys')updateDynamic();

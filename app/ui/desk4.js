@@ -8,11 +8,12 @@ L.addEventListener('contextmenu',ev=>{
   const entry=boxItem?w.items[Number(boxItem.dataset.i)]:null;
   CTX.dataset.boxPath=entry?.p||'';
   const dock=w.type==='launch'||w.type==='sysentry',lab=t=>`<div class="lab">${t}</div>`;
-  CTX.innerHTML=`${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
+  const folderActions=w.type==='folder'?`<div data-c="folderOpen"><i class="i">${WTYPES.folder.ic}</i>展开文件夹</div><div data-c="rename"><i class="i">${IC.edit}</i>重命名…</div>${!w.s.img?`<div data-c="imgUp"><i class="i">${IC.img}</i>设置封面…</div>`:''}<hr>`:'';
+  CTX.innerHTML=`${folderActions}${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
     <div class="pre">${Object.entries(PRESETS).map(([k,n])=>`<span data-c="pre" data-v="${k}" class="${p===k?'on':''}">${n}</span>`).join('')}</div><hr>
-    ${lab('图片填充'+(w.s.img?'':' · 选择方式后上传图片'))}
+    ${lab((w.type==='folder'?'文件夹封面':'图片填充')+(w.s.img?'':' · 选择方式后上传图片'))}
     <div class="pre"><span data-c="fit" data-v="stretch" class="${w.s.img&&w.s.fit==='stretch'?'on':''}">拉伸填充</span><span data-c="fit" data-v="cover" class="${w.s.img&&w.s.fit!=='stretch'?'on':''}">裁切填充</span></div>
-    ${w.s.img&&w.s.fit!=='stretch'&&w.s.iw?`<div data-c="crop"><i class="i">${IC.crop}</i>调整裁剪区域…</div>`:''}${w.s.img?`<div data-c="imgUp"><i class="i">${IC.img}</i>更换图片…</div><div data-c="imgDel"><i class="i">${IC.del}</i>移除图片</div>`:''}<hr>
+    ${w.s.img&&w.s.fit!=='stretch'&&w.s.iw?`<div data-c="crop"><i class="i">${IC.crop}</i>调整裁剪区域…</div>`:''}${w.s.img?`<div data-c="imgUp"><i class="i">${IC.img}</i>${w.type==='folder'?'更换封面':'更换图片'}…</div><div data-c="imgDel"><i class="i">${IC.del}</i>${w.type==='folder'?'移除封面':'移除图片'}</div>`:''}<hr>
     ${w.type==='photo'?`${lab('绑定路径'+(w.link?' · '+esc(w.link.n):' · 双击相框打开'))}<div data-c="lnkPick"><i class="i">${IC.file}</i>${w.link?'更换绑定…':'选择程序或文件…'}</div>${w.link?`<div data-c="lnkDel"><i class="i">${IC.del}</i>解除绑定</div>`:''}<hr>`:''}
     ${dock?`${lab('排列方向')}<div class="pre"><span data-c="dir" data-v="h" class="${w.s.dir!=='v'?'on':''}">横向排列</span><span data-c="dir" data-v="v" class="${w.s.dir==='v'?'on':''}">纵向排列</span></div><hr>`:''}
     ${lab('尺寸与圆角（像素）')}
@@ -40,6 +41,7 @@ addEventListener('keydown',ev=>{if(ev.key==='Escape')hideCtx()});
 CTX.addEventListener('click',ev=>{
   const a=ev.target.closest('[data-c]');if(!a)return;const c=a.dataset.c,w=findW(CTX.dataset.id);
   hideCtx();if(!w)return;
+  if(c==='folderOpen'||c==='rename'){requestFolder(w,L.querySelector(`.wg[data-id="${CSS.escape(w.id)}"]`),c==='rename');return}
   if(c==='pre'){w.s.preset=a.dataset.v;styleWidget(w);toast(IC.style,`已将「${WTYPES[w.type].n}」切换为「${PRESETS[a.dataset.v]}」样式`)}
   if(c==='edit'){X.send('main','cc','widgets:'+w.id);return}
   if(c==='dir'){setDir(w,a.dataset.v);return}
@@ -52,7 +54,7 @@ CTX.addEventListener('click',ev=>{
   if(c==='lnkPick'){linkTarget=w.id;$('#linkFile').click();return}
   if(c==='lnkDel'){w.link=null;remount(w);toast(IC.del,'已解除绑定，相框只展示图片')}
   if(c==='imgUp'){pickImage(w,w.s.fit||'cover');return}
-  if(c==='imgDel'){w.s.img=null;styleWidget(w);toast(IC.img,'已移除图片')}
+  if(c==='imgDel'){w.s.img=null;if(w.type==='folder')remount(w);else styleWidget(w);toast(IC.img,'已移除图片')}
   if(c==='top'){w.top=!w.top;save();renderWidgets();toast(IC.pin,w.top?'已置顶显示':'已回到桌面层');return}
   if(c==='lock'){w.lock=!w.lock;styleWidget(w)}
   if(c==='hide'){w.vis=false;renderWidgets();toast(IC.eyeOff,`已隐藏「${WTYPES[w.type].n}」，可在控制中心重新显示`)}
@@ -64,26 +66,30 @@ CTX.addEventListener('click',ev=>{
 let imgTarget=null,imgFit='cover';
 function pickImage(w,fit){imgTarget=w.id;imgFit=fit;$('#imgFile').click()}
 $('#imgFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
-  const w=findW(imgTarget);if(!w)return;
-  const ph=w.type==='photo',png=ph&&/png|gif|webp/i.test(f.type);
+  loadWidgetImage(imgTarget,imgFit,URL.createObjectURL(f),/png|gif|webp/i.test(f.type))};
+function loadWidgetImage(id,fit,src,keepAlpha){
+  const release=()=>{if(src.startsWith('blob:'))URL.revokeObjectURL(src)};
+  const session=folderSession,initial=findW(id);if(!initial){release();return}
+  const ph=initial.type==='photo',png=(ph||initial.type==='folder')&&keepAlpha;
   const img=new Image();img.onload=async()=>{
     const k=Math.min(1,(ph?2560:1600)/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);release();
     const url=await X.saveImage(png?c.toDataURL('image/png'):c.toDataURL('image/jpeg',.92));if(!url){toast(IC.warn,'图片保存失败');return}
-    Object.assign(w.s,{img:url,iw:c.width,ih:c.height,crop:{cx:.5,cy:.5,z:1},fit:imgFit});if(ph)w.s.imgDim=0;else if(w.s.imgDim==null)w.s.imgDim=25;
-    if(ph)mountWidget(w,L.querySelector(`.wg[data-id="${w.id}"]`));
-    styleWidget(w);save();if(imgFit==='cover')setTimeout(()=>cropFor(w),300);
-    toast(IC.img,`已为「${WTYPES[w.type].n}」填充图片（${imgFit==='stretch'?'拉伸填充':'裁切填充'}）`)};
-  img.onerror=()=>toast(IC.warn,'无法读取该图片');img.src=URL.createObjectURL(f)};
+    const w=findW(id);if(!w)return;
+    Object.assign(w.s,{img:url,iw:c.width,ih:c.height,crop:{cx:.5,cy:.5,z:1},fit});if(ph)w.s.imgDim=0;else if(w.s.imgDim==null)w.s.imgDim=w.type==='folder'?32:25;
+    remount(w);syncFolder();save();if(fit==='cover'&&w.vis&&S.on.widgets&&!LIVE.paused&&(!session||session===folderSession))cropFor(w);
+    toast(IC.img,`已为「${WTYPES[w.type].n}」填充图片（${fit==='stretch'?'拉伸填充':'裁切填充'}）`)};
+  img.onerror=()=>{release();toast(IC.warn,'无法读取该图片')};img.src=src}
 
 /* 裁剪区域编辑器 */
-let cropW=null,cropOld=null,cropK=1;
+let cropW=null,cropK=1;
 function openCrop(w){
-  if(!w.s.img||!w.s.iw)return;cropW=w;cropOld={...(w.s.crop||{cx:.5,cy:.5,z:1})};w.s.crop={...cropOld};
+  if(!w.s.img||!w.s.iw)return;
+  cropW={...w,s:{...w.s,fit:'cover',crop:{...(w.s.crop||{cx:.5,cy:.5,z:1})}}};
   const st=$('#cstage'),img=$('#cimg');cropK=Math.min(660/w.s.iw,420/w.s.ih);
   st.style.width=w.s.iw*cropK+'px';st.style.height=w.s.ih*cropK+'px';img.src=w.s.img;
   $('#crop').classList.remove('hide');cropOpen=true;reportHit();drawCrop()}
-function closeCrop(){$('#crop').classList.add('hide');cropOpen=false;reportHit()}
+function closeCrop(){$('#crop').classList.add('hide');cropOpen=false;cropW=null;if(folderOpen)folderStage.firstElementChild.focus();reportHit(true)}
 function cropRegion(){const w=cropW,s=w.s,sc=Math.max(w.w/s.iw,w.h/s.ih)*s.crop.z;
   const rw=Math.min(s.iw,w.w/sc),rh=Math.min(s.ih,w.h/sc);
   s.crop.cx=clamp(s.crop.cx,rw/2/s.iw,1-rw/2/s.iw);s.crop.cy=clamp(s.crop.cy,rh/2/s.ih,1-rh/2/s.ih);
@@ -91,20 +97,31 @@ function cropRegion(){const w=cropW,s=w.s,sc=Math.max(w.w/s.iw,w.h/s.ih)*s.crop.
 function drawCrop(){const s=cropW.s,{rw,rh}=cropRegion(),r=$('#crect');
   Object.assign(r.style,{left:(s.crop.cx*s.iw-rw/2)*cropK+'px',top:(s.crop.cy*s.ih-rh/2)*cropK+'px',width:rw*cropK+'px',height:rh*cropK+'px'});
   $('#cz').value=Math.round(s.crop.z*100);$('#czv').textContent=Math.round(s.crop.z*100)+'%';
-  const im=L.querySelector(`.wg[data-id="${cropW.id}"]>.wimg`);if(im)placeImg(cropW,im)}
+  const im=L.querySelector(`.wg[data-id="${cropW.id}"]>.wimg`);if(im)placeImg(cropW,im);
+  const panel=folderStage.firstElementChild, cover=panel?.querySelector('.wimg');
+  if(cover&&folderSession?.id===cropW.id)placeImg(cropW,cover,panel.offsetWidth,panel.offsetHeight)}
 (function(){let d=null;
   $('#crect').addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,cx:cropW.s.crop.cx,cy:cropW.s.crop.cy};try{e.target.setPointerCapture(e.pointerId)}catch(_){}});
-  $('#crect').addEventListener('pointermove',e=>{if(!d)return;const s=cropW.s;s.crop.cx=d.cx+(e.clientX-d.x)/cropK/s.iw;s.crop.cy=d.cy+(e.clientY-d.y)/cropK/s.ih;drawCrop()});
-  $('#crect').addEventListener('pointerup',()=>d=null);
+  $('#crect').addEventListener('pointermove',e=>{if(!d||!cropW)return;const s=cropW.s;s.crop.cx=d.cx+(e.clientX-d.x)/cropK/s.iw;s.crop.cy=d.cy+(e.clientY-d.y)/cropK/s.ih;drawCrop()});
+  $('#crect').addEventListener('lostpointercapture',()=>d=null);
   $('#cstage').addEventListener('wheel',e=>{e.preventDefault();const s=cropW.s;s.crop.z=clamp(s.crop.z*(e.deltaY<0?1.08:1/1.08),1,4);drawCrop()},{passive:false});
   $('#cz').addEventListener('input',e=>{cropW.s.crop.z=e.target.value/100;drawCrop()});
   $('#cReset').onclick=()=>{cropW.s.crop={cx:.5,cy:.5,z:1};drawCrop()};
-  $('#cCancel').onclick=()=>{cropW.s.crop=cropOld;drawCrop();closeCrop()};
-  $('#cOk').onclick=()=>{closeCrop();save();toast(IC.crop,'裁剪区域已更新')};
+  $('#cCancel').onclick=()=>{const w=findW(cropW.id);closeCrop();if(w)styleWidget(w);syncFolder()};
+  $('#cOk').onclick=()=>{const w=findW(cropW.id);if(w&&w.s.img===cropW.s.img){w.s.crop={...cropW.s.crop};w.s.fit='cover';styleWidget(w);save()}closeCrop();syncFolder();toast(IC.crop,'裁剪区域已更新')};
 })();
 
 /* 来自主进程 / 控制中心 */
-X.onState(s=>{S=s;if(!drag&&!cropOpen)renderWidgets()});
+X.onState(s=>{
+  S=s;
+  syncFolder();
+  if(cropOpen && cropW?.type==='folder'){
+    const w=findW(cropW.id);
+    if(!S.on.widgets || !w?.vis || w.s.img!==cropW.s.img)closeCrop();
+  }
+  if(drag?.w.type==='folder' && (!S.on.widgets || !findW(drag.w.id)?.vis)){drag=null;clearGuides()}
+  if(!drag&&!cropOpen)renderWidgets();
+});
 // 裁剪窗口统一由置顶层显示，避免被其他窗口遮挡
 X.on('crop',id=>{const w=findW(id);if(w&&ROLE==='deskTop')openCrop(w)});
 function cropFor(w){if(ROLE==='deskTop')openCrop(w);else X.send('deskTop','crop',w.id)}

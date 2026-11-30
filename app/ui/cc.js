@@ -54,7 +54,7 @@ function pageWidgets(){
   <p class="muted" style="margin:8px 2px 0;font-size:12px">拖动插件时会自动吸附屏幕边缘、中线和附近插件（出现粉色虚线）；按住 Shift 只横向或纵向移动，按住 Alt 不吸附。</p>
   <h3>插件库</h3><div class="lib">${Object.entries(WTYPES).map(([k,t])=>`<div class="it"><div class="g" style="background:${t.c}"><i class="i">${t.ic}</i></div><div><b>${t.n}</b><small>${t.d}</small></div><button class="btn sm add" data-add="${k}"><i class="i">&#xE710;</i></button></div>`).join('')}</div>
   <h3>已添加（${S.widgets.length}）<span class="muted" style="font-weight:400">— 点击选择后在下方编辑样式；也可以直接在桌面上右键插件</span></h3>
-  <div class="card wlist" style="padding:6px">${S.widgets.map(x=>`<div class="r ${x.id===selW?'on':''}" data-pick="${x.id}"><i class="i" style="color:${WTYPES[x.type].c}">${WTYPES[x.type].ic}</i><span class="nm">${WTYPES[x.type].n} <span class="muted">· ${PRESETS[effPreset(x)]}${x.s.preset?'':'（跟随全局）'}</span></span>
+  <div class="card wlist" style="padding:6px">${S.widgets.map(x=>`<div class="r ${x.id===selW?'on':''}" data-pick="${x.id}"><i class="i" style="color:${WTYPES[x.type].c}">${WTYPES[x.type].ic}</i><span class="nm">${esc(x.type==='folder'&&x.title||WTYPES[x.type].n)} <span class="muted">· ${PRESETS[effPreset(x)]}${x.s.preset?'':'（跟随全局）'}</span></span>
     <span class="ibtn ${x.vis?'':'off'}" data-wt="vis" title="显示/隐藏"><i class="i">${x.vis?IC.eye:IC.eyeOff}</i></span>
     <span class="ibtn ${x.top?'on':''}" data-wt="top" title="置顶 / 桌面层"><i class="i">&#xE718;</i></span>
     <span class="ibtn ${x.lock?'on':''}" data-wt="lock" title="锁定位置"><i class="i">&#xE72E;</i></span>
@@ -62,6 +62,7 @@ function pageWidgets(){
   if(!w)return h;
   const s=w.s;
   return h+`<h3>样式编辑 · ${WTYPES[w.type].n}</h3>
+    ${w.type==='folder'?`<div class="card">${set(WTYPES.folder.ic,'文件夹名称','',`<input class="tin" data-txt="w.title" value="${esc(w.title)}" placeholder="留空可隐藏桌面文字" maxlength="80">`)}${set(IC.eye,'收起时显示名称','',sw('w.showTitle',w.showTitle!==false))}${set(IC.file,'打开项目后自动收起','',sw('w.autoClose',w.autoClose!==false))}</div>`:''}
     ${w.type==='photo'?'':presetCards('w',effPreset(w))}
     <div class="card" style="margin-top:8px">
     ${w.type==='photo'?'':set('','透明度','背景不透明度',rng('w.op',s.op,0,100,'%'))}
@@ -72,9 +73,9 @@ function pageWidgets(){
     ${set('','圆角','',rng('w.r',s.r??PRESET_R[effPreset(w)],0,40,'px'))}
     ${set('','层级','置顶显示在所有窗口之上，或贴在桌面层',seg('w.top',{false:'桌面层',true:'置顶显示'},String(w.top)))}
     ${set('','尺寸','宽 × 高（像素），也可拖动插件右下角调整',`<input class="whin" type="number" data-wh="w" min="80" step="10" value="${Math.round(w.w)}"> × <input class="whin" type="number" data-wh="h" min="70" step="10" value="${Math.round(w.h)}">`)}
-    ${set('',w.type==='photo'?'图片':'图片填充',w.type==='photo'?'图片铺满整个相框，不叠加文字或遮罩':s.img?'上传的图片铺满插件背景':'上传本地图片作为插件背景',s.img?seg('w.fit',{stretch:'拉伸填充',cover:'裁切填充'},s.fit==='stretch'?'stretch':'cover')+(s.fit!=='stretch'&&s.iw?` <button class="btn sm" data-b="crop">调整裁剪</button>`:'')+` <button class="btn sm" data-b="imgUp">更换</button><button class="btn sm" data-b="imgDel">移除</button>`:`<button class="btn sm" data-b="imgUp"><i class="i">&#xE898;</i>上传图片</button>`)}
+    ${set('',w.type==='folder'?'文件夹封面':w.type==='photo'?'图片':'图片填充',w.type==='photo'?'图片铺满整个相框，不叠加文字或遮罩':s.img?'上传的图片铺满插件背景':'上传本地图片作为插件背景',s.img?seg('w.fit',{stretch:'拉伸填充',cover:'裁切填充'},s.fit==='stretch'?'stretch':'cover')+(s.fit!=='stretch'&&s.iw?` <button class="btn sm" data-b="crop">调整裁剪</button>`:'')+` <button class="btn sm" data-b="imgUp">更换</button><button class="btn sm" data-b="imgDel">移除</button>`:`<button class="btn sm" data-b="imgUp"><i class="i">&#xE898;</i>上传图片</button>`)}
     ${w.type==='photo'?set('','绑定路径',w.link?'双击相框打开：'+esc(w.link.p):'可选：绑定后双击相框打开程序、文件或文件夹；不绑定则只展示图片',`<input class="tin" data-lnk="1" value="${esc(w.link?w.link.p:'')}" placeholder="粘贴路径，或点右侧选择" spellcheck="false" style="width:200px"> <button class="btn sm" data-b="lnkPick">选择…</button>${w.link?'<button class="btn sm" data-b="lnkDel">解除</button>':''}`):''}
-    ${s.img&&!(w.type==='photo')?set('','图片遮罩','加深/提亮图片，保证文字清晰',rng('w.imgDim',s.imgDim??25,0,80,'%')):''}
+    ${s.img&&!(w.type==='photo')?set('',w.type==='folder'?'展开背景遮罩':'图片遮罩',w.type==='folder'?'仅在展开时加深封面':'加深/提亮图片，保证文字清晰',rng('w.imgDim',s.imgDim??(w.type==='folder'?32:25),0,80,'%')):''}
     ${w.type==='clock'?set('','时间格式','',seg('clock.h24',{true:'24 小时',false:'12 小时'},String(S.clock.h24))+'&nbsp;'+`<span class="chk ${S.clock.sec?'on':''}" data-ck="clock.sec"><i class="i">${S.clock.sec?IC.check:''}</i>显示秒</span>`):''}
     ${w.type==='launch'||w.type==='sysentry'?set('','排列方向',w.type==='launch'?'把桌面快捷方式或文件拖进 Dock 即可添加，自动均分间距':'',seg('w.dir',{h:'横向排列',v:'纵向排列'},w.s.dir==='v'?'v':'h')):''}
     ${w.type==='sys'?set('','显示项','',Object.entries({cpu:'CPU',mem:'内存',disk:'磁盘',net:'网络'}).map(([k,n])=>`<span class="chk ${S.sysItems[k]?'on':''}" data-ck="sysItems.${k}"><i class="i">${S.sysItems[k]?IC.check:''}</i>${n}</span>`).join('')):''}

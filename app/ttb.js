@@ -2,11 +2,30 @@
 // 优先复用用户已安装的 TranslucentTB（复用前备份其配置），未安装时用内置便携版
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFile, execFileSync } = require('child_process');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
 
 const PKG_FAMILY = '28017CharlesMilette.TranslucentTB_v826wp6bftszj';
 const AUMID = PKG_FAMILY + '!TranslucentTB';
 const SCHEMA = 'https://TranslucentTB.github.io/settings.schema.json';
+
+// TTB 用 update_existing 复制这两个文件。安装/解压可让相同的 DLL 变“新”，
+// 触发对 Explorer 正在使用的文件的覆盖。只校正内容完全相同的内置副本的时间。
+function preparePortableFiles(dir) {
+  const cache = path.join(os.tmpdir(), 'TranslucentTB');
+  for (const name of ['ExplorerTAP.dll', 'ExplorerHooks.dll']) {
+    const source = path.join(dir, name), cached = path.join(cache, name);
+    try {
+      const a = fs.lstatSync(source, { bigint: true }), b = fs.lstatSync(cached, { bigint: true });
+      if (!a.isFile() || !b.isFile() || a.size !== b.size || a.mtimeNs <= b.mtimeNs) continue;
+      if (fs.readFileSync(source).equals(fs.readFileSync(cached))) {
+        fs.utimesSync(source, a.atime, Number(b.mtimeNs / 1000000000n));
+      }
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.warn('[ttb]', name, e.message);
+    }
+  }
+}
 
 const hx2 = n => ('0' + (n & 255).toString(16)).slice(-2).toUpperCase();
 function norm6(c) { const s = String(c || '').replace('#', ''); return /^[0-9a-fA-F]{6}/.test(s) ? s.slice(0, 6).toUpperCase() : '2B2840'; }
@@ -29,20 +48,25 @@ function mapAppearance(tb) {
 }
 
 class TTB {
-  // bundledDir: 内置 ttb 目录；backupFile: 复用外部配置时的备份；getProcPath: native.processPath
-  constructor(bundledDir, backupFile, getProcPath) {
-    this.bundledExe = path.join(bundledDir, 'TranslucentTB.exe');
+  constructor(bundledDir, backupFile, native = require('./native')) {
+    this.bundledExe = path.resolve(bundledDir, 'TranslucentTB.exe');
     // 复用外部实例时的备份用两个纯文本文件，卸载程序（C#）也能直接读
     this.cfgRef = backupFile.replace(/\.json$/i, '-cfg.txt');
     this.origRef = backupFile.replace(/\.json$/i, '-orig.json');
     this.launchedRef = backupFile.replace(/\.json$/i, '-launched.txt'); // 已安装版原本没运行、由星叙启动
-    this.getProcPath = getProcPath;
-    this.startedBundled = false;
+    this.native = native;
+    this.restoreGeneration = 0;
+    this.pendingShellLaunch = null;
     this.applied = fs.existsSync(this.cfgRef);
   }
-  available() { return fs.existsSync(this.bundledExe) || !!this.runningExe() || fs.existsSync(this.packagedDir()); }
-  runningExe() { try { return this.getProcPath(['TranslucentTB.exe']) || ''; } catch (_) { return ''; } }
-  isBundled(p) { return !!p && path.resolve(path.dirname(p)).toLowerCase() === path.resolve(path.dirname(this.bundledExe)).toLowerCase(); }
+  available() { return fs.existsSync(this.bundledExe) || !!this.runningExe() || this.storeInstalled(); }
+  storeInstalled() { return this.native.isPackageInstalled(PKG_FAMILY); }
+  processes() { return this.native.findProcesses(p => path.basename(p).toLowerCase() === 'translucenttb.exe'); }
+  runningExe() { return this.processes()[0]?.path || ''; }
+  isBundled(p) { return !!p && path.resolve(p).toLowerCase() === path.resolve(this.bundledExe).toLowerCase(); }
+  isLaunchedStore(p) {
+    return /\\WindowsApps\\28017CharlesMilette\.TranslucentTB_[^\\]+__v826wp6bftszj\\TranslucentTB\.exe$/i.test(p) && fs.existsSync(this.launchedRef);
+  }
   packagedDir() { return path.join(process.env.LOCALAPPDATA || '', 'Packages', PKG_FAMILY); }
   roamingCfg() { return path.join(this.packagedDir(), 'RoamingState', 'settings.json'); }
 
@@ -56,7 +80,7 @@ class TTB {
       if (m) return { cfg: path.join(process.env.LOCALAPPDATA || '', 'Packages', m[1] + '_' + m[2], 'RoamingState', 'settings.json'), external: true, exe: null };
       return { cfg: path.join(path.dirname(run), 'settings.json'), external: true, exe: run };
     }
-    if (fs.existsSync(this.packagedDir())) return { cfg: this.roamingCfg(), external: true, exe: null, aumid: true };
+    if (this.storeInstalled()) return { cfg: this.roamingCfg(), external: true, exe: null, aumid: true };
     return { cfg: path.join(path.dirname(this.bundledExe), 'settings.json'), external: false, exe: this.bundledExe };
   }
   backupExternal(r) {
@@ -91,8 +115,36 @@ class TTB {
       }
       return;
     }
-    if (this.runningBundled()) return;
-    try { spawn(r.exe, [], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(r.exe) }).unref(); this.startedBundled = true; } catch (_) {}
+    if (this.pendingShellLaunch || this.runningBundled()) return;
+    const dir = path.dirname(this.bundledExe);
+    preparePortableFiles(dir);
+    // 从有 MSIX 包身份的宿主启动时，便携版会误用宿主的资源和 RoamingState。
+    // 交给当前用户的 Windows 桌面启动固定的内置 exe，与双击便携版相同。
+    const useShell = this.native.hasPackageIdentity();
+    const exe = useShell ? path.join(process.env.SystemRoot, 'explorer.exe') : this.bundledExe;
+    const child = spawn(exe, useShell ? [this.bundledExe] : [], { detached: true, stdio: 'ignore', windowsHide: true, cwd: dir });
+    child.on('error', e => console.error('[ttb]', e.message));
+    child.unref();
+    if (useShell) {
+      const launch = {};
+      this.pendingShellLaunch = launch;
+      launch.done = this.observeShellLaunch(launch)
+        .catch(e => console.error('[ttb]', e.message))
+        .finally(() => { if (this.pendingShellLaunch === launch) this.pendingShellLaunch = null; });
+    }
+  }
+  async observeShellLaunch(launch) {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (this.pendingShellLaunch !== launch) return;
+      const proc = this.processes().find(p => this.isBundled(p.path));
+      if (proc) {
+        if (!this.applied) this.native.controlTTB(proc, 'stop');
+        return;
+      }
+    }
+    console.warn('[ttb] Windows 外壳启动内置版超时');
   }
 
   // 应用任务栏外观，返回供界面使用的结果
@@ -111,27 +163,33 @@ class TTB {
   // 显示器变化（热插拔、唤醒、Win+P、改分辨率）后 TranslucentTB 常会丢掉副屏任务栏，
   // 只有主屏继续生效。重写配置后重启 TTB 进程，让它重新接管所有任务栏
   async reapply(tb, opt) {
-    const run = this.runningExe();
+    const proc = this.processes()[0];
     const res = this.apply(tb, opt);
-    if (!run) return res;
-    const store = /\\WindowsApps\\/i.test(run);
-    const quiet = { windowsHide: true };
+    if (!proc) return res;
+    if (!this.isBundled(proc.path) && !this.isLaunchedStore(proc.path)) {
+      this.native.controlTTB(proc, 'refresh');
+      return res;
+    }
+    const generation = this.restoreGeneration;
     const sleep = ms => new Promise(ok => setTimeout(ok, ms));
-    try { execFile('taskkill', ['/IM', 'TranslucentTB.exe'], quiet); } catch (_) {} // 先正常关闭，让它自己还原任务栏
-    for (let i = 0; i < 15 && this.runningExe(); i++) await sleep(300);
-    if (this.runningExe()) { try { execFileSync('taskkill', ['/F', '/IM', 'TranslucentTB.exe'], quiet); } catch (_) {} await sleep(500); }
+    const stillRunning = () => this.processes().some(p => p.pid === proc.pid && p.path === proc.path);
+    this.native.controlTTB(proc, 'close');
+    for (let i = 0; i < 15 && generation === this.restoreGeneration && stillRunning(); i++) await sleep(300);
+    if (generation !== this.restoreGeneration) return res;
+    if (stillRunning()) this.native.controlTTB(proc, 'stop');
     await sleep(800);
-    if (this.runningExe()) return res;
-    try {
-      if (store) execFile('explorer.exe', ['shell:AppsFolder\\' + AUMID], quiet);
-      else spawn(run, [], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(run) }).unref();
-      if (this.isBundled(run)) this.startedBundled = true;
-    } catch (_) {}
+    if (generation === this.restoreGeneration && !this.runningExe()) {
+      this.ensureRunning(this.isBundled(proc.path) ? {exe:this.bundledExe} : {external:true, aumid:true});
+    }
     return res;
   }
   hasBackup() { return fs.existsSync(this.cfgRef); }
   // 还原：复用的外部实例恢复其原配置；内置实例直接结束
-  restore(sync) {
+  restore() {
+    this.restoreGeneration++;
+    const owned = this.processes().filter(p => this.isBundled(p.path) || this.isLaunchedStore(p.path));
+    // 还原可能先于观察定时器看到新进程。结束这次等待，下一次开启可以立即启动。
+    if (this.pendingShellLaunch && owned.some(p => this.isBundled(p.path))) this.pendingShellLaunch = null;
     if (fs.existsSync(this.cfgRef)) {
       try {
         const cfg = fs.readFileSync(this.cfgRef, 'utf8').trim();
@@ -141,19 +199,12 @@ class TTB {
       } catch (_) {}
       try { fs.unlinkSync(this.cfgRef); } catch (_) {}
       try { fs.unlinkSync(this.origRef); } catch (_) {}
-      // 已安装版是星叙启动的：还原配置后关掉，回到用户原来的状态
-      if (fs.existsSync(this.launchedRef)) {
-        try { (sync ? execFileSync : execFile)('taskkill', ['/F', '/IM', 'TranslucentTB.exe'], { windowsHide: true }); } catch (_) {}
-        try { fs.unlinkSync(this.launchedRef); } catch (_) {}
-      }
-    } else if (this.startedBundled || this.runningBundled()) {
-      // 只结束内置便携版，不碰用户自己的实例
-      try { (sync ? execFileSync : execFile)('taskkill', ['/F', '/IM', 'TranslucentTB.exe'], { windowsHide: true }); } catch (_) {}
     }
-    this.startedBundled = false;
+    for (const proc of owned) this.native.controlTTB(proc, 'stop');
+    try { fs.unlinkSync(this.launchedRef); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     this.applied = false;
   }
-  runningBundled() { return this.isBundled(this.runningExe()); }
+  runningBundled() { return this.processes().some(p => this.isBundled(p.path)); }
 }
 
 module.exports = TTB;

@@ -36,6 +36,8 @@
 | 待办 | 快速记事、勾选完成或删除 |
 | 快捷启动 | Dock 栏，把快捷方式或文件拖进来即可 |
 | 日历 | 月历视图，周末标识 |
+| 收纳盒 | 常驻桌面，拖入项目后自动排列，双击图标打开。 |
+| 文件夹 | 可展开的 136 × 136 桌面收纳框。单击在当前工作区中央展开，拖动移动小框。支持封面、微缩预览、拖入文件或文件夹、拖动排序和右键移除。单击项目打开，默认自动收起，可在控制中心关闭。点空白处、收起按钮或按 Esc 返回桌面。 |
 | 相框 | 图片铺满插件，可绑定程序 / 文件 / 文件夹，双击打开 |
 | 系统功能入口 | 回收站、此电脑、系统设置、下载、控制面板 |
 | FPS 显示 | 插件层实时帧率与帧耗时 |
@@ -69,7 +71,7 @@
 
 ## 📦 安装
 
-1. 在 [GitHub Releases](https://github.com/Xueluoa1/xingxu/releases/latest) 下载安装程序（当前最新版为 `XingXu-1.0.0-r2-Setup.exe`；变更见 [更新记录](CHANGELOG.md)）
+1. 在 [GitHub Releases](https://github.com/Xueluoa1/xingxu/releases/latest) 下载 Windows 安装程序 `XingXu-1.0.1-Setup.exe`。版本变更见 [更新记录](CHANGELOG.md)。
 2. 运行安装程序，选择安装位置（可选创建桌面快捷方式；开机自启可在星叙「设置」中开启）
 3. 安装后从开始菜单或托盘图标打开「控制中心」进行设置
 
@@ -113,11 +115,19 @@ cd app; npm install; cd ..
 调试：设置环境变量 `XX_DEBUG=1` 会输出日志；`XX_UD=<目录>` 可使用独立的数据目录，不影响正在使用的配置。
 
 ### 打包安装程序
+
+在仓库根目录运行以下命令。请先按上节安装 `app` 的生产依赖，并准备好 Electron 43 x64 运行时。首次打包使用空的 `dist\XingXu` 目录。
+
 ```powershell
-# 把 app 复制到 dist\XingXu\resources\app，并放入 Electron 运行时（重命名为 XingXu.exe）
-powershell -File build\installer\zip.ps1 -src dist\XingXu -dst build\installer\out\payload.zip
-bash build/installer/build.sh      # 用系统自带的 csc 编译 C# 安装程序
+New-Item -ItemType Directory -Force dist\XingXu | Out-Null
+Copy-Item electron\* dist\XingXu -Recurse -Force
+Move-Item dist\XingXu\electron.exe dist\XingXu\XingXu.exe -Force
+New-Item -ItemType Directory -Force dist\XingXu\resources\app | Out-Null
+Copy-Item app\* dist\XingXu\resources\app -Recurse -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File build\installer\build.ps1
 ```
+
+脚本打包应用并调用 .NET Framework 4 的 `csc.exe`，生成 `build\installer\out\XingXu-Setup.exe` 和 `Uninstall.exe`。已有发布目录时可用 `-SourceDir` 指定。已有 `out\payload.zip` 时也可沿用 Git Bash 脚本 `build/installer/build.sh`。
 
 ---
 

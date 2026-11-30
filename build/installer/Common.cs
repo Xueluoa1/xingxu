@@ -11,7 +11,7 @@ namespace XingXu
 {
     static class App
     {
-        public const string Name = "星叙", Version = "1.0.0", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
+        public const string Name = "星叙", Version = "1.0.1", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
         public const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\XingXu";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunApproved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -57,7 +57,7 @@ namespace XingXu
                 try
                 {
                     string f = p.MainModule.FileName;
-                    if (!string.IsNullOrEmpty(f) && f.StartsWith(dir, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(f, Path.Combine(dir, @"resources\app\ttb\TranslucentTB.exe"), StringComparison.OrdinalIgnoreCase))
                     { p.Kill(); p.WaitForExit(3000); }
                 }
                 catch { }
@@ -82,7 +82,17 @@ namespace XingXu
                 string launched = Path.Combine(UserData, "ttb-backup-launched.txt");
                 if (File.Exists(launched))
                 {
-                    foreach (var p in Process.GetProcessesByName("TranslucentTB")) { try { p.Kill(); } catch { } }
+                    foreach (var p in Process.GetProcessesByName("TranslucentTB"))
+                    {
+                        try
+                        {
+                            if (System.Text.RegularExpressions.Regex.IsMatch(p.MainModule.FileName,
+                                @"\\WindowsApps\\28017CharlesMilette\.TranslucentTB_[^\\]+__v826wp6bftszj\\TranslucentTB\.exe$",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                                p.Kill();
+                        }
+                        catch { }
+                    }
                     File.Delete(launched);
                 }
             }
