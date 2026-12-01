@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('xx', {
   env: () => ipcRenderer.sendSync('env:get'),
   onEnv: on('env'),
   onFps:on('fps'),
-  fpsPage:active=>ipcRenderer.send('fps:page',active),
+  ccPage:page=>ipcRenderer.send('cc:page',page),
   fpsAction:(cmd,id)=>ipcRenderer.invoke('fps:action',cmd,id),
   send: (to, ch, data) => ipcRenderer.send('relay', { to, ch, data }),
   on: (ch, cb) => ipcRenderer.on('relay:' + ch, (_e, d) => cb(d)),

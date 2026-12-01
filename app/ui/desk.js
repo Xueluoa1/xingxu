@@ -82,7 +82,7 @@ function styleWidgetLayers(w,e,pos){
 const dockItems=w=>w.type==='sysentry'?SYS_ITEMS.map(k=>({k})):(w.items||[]);
 function dockHTML(w){
   const sys=w.type==='sysentry',items=dockItems(w);
-  const t=items.map((it,i)=>{const d=it.k?SC[it.k]:it;const g=d.icon?`<div class="g img"><img src="${d.icon}" alt=""></div>`:`<div class="g" style="background:${d.bg||'#5b6474'}"><i class="i">${d.ic||IC.file}</i></div>`;
+  const t=items.map((it,i)=>{const d=it.k?SC[it.k]:it;const g=d.icon?`<div class="g img"><img src="${esc(d.icon)}" alt=""></div>`:`<div class="g" style="background:${d.bg||'#5b6474'}"><i class="i">${d.ic||IC.file}</i></div>`;
     return `<div class="tile" data-a="tile" data-i="${i}" ${sys?'':'draggable="true"'} title="${esc(d.n)}">${g}<span>${esc(d.n)}</span></div>`}).join('');
   return `<div class="in" style="padding:8px 10px"><div class="dock ${w.s.dir==='v'?'v':''}" ${sys?'':'data-dock="1"'}>${t||'<div class="dock-empty">把桌面快捷方式或文件拖到这里</div>'}</div></div>`}
 function organizerHTML(w,head){
@@ -120,7 +120,7 @@ function mountWidget(w,e){
     case 'calendar':h=calHTML();break;
     case 'folder':h=folderPreview(w);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','展开'+(w.title||'文件夹'));break;
     case 'organizer':h=organizerHTML(w,head);break;
-    case 'photo':h=w.s.img?'':w.link?`<div class="ph-link">${w.link.icon?`<img src="${w.link.icon}" alt="">`:`<i class="i">${IC.file}</i>`}<span>${esc(w.link.n)}</span></div>`:`<div class="ph-empty"><span data-a="photoUp"><i class="i">${t.ic}</i>点击上传图片</span><small>也可以把程序或文件拖进来，绑定后双击打开</small></div>`;break;
+    case 'photo':h=w.s.img?'':w.link?`<div class="ph-link">${w.link.icon?`<img src="${esc(w.link.icon)}" alt="">`:`<i class="i">${IC.file}</i>`}<span>${esc(w.link.n)}</span></div>`:`<div class="ph-empty"><span data-a="photoUp"><i class="i">${t.ic}</i>点击上传图片</span><small>也可以把程序或文件拖进来，绑定后双击打开</small></div>`;break;
   }
   e.innerHTML=h+'<div class="rs"></div>';
   if(w.type==='todo')renderTodos(e);

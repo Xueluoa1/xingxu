@@ -29,14 +29,15 @@ function tickProgress(){
 function updateWeather(){
   L.querySelectorAll('.wg[data-t=weather]').forEach(el=>{
     const g=S.widgets.find(o=>o.id===el.dataset.id),w=wxFor(g),q=s=>el.querySelector(s);
+    if(!w||w.err||w.temp==null){q('[data-k=wxe]').textContent='';q('[data-k=wxt]').textContent='—';q('[data-k=wxdays]').textContent='';}
     if(!w){q('[data-k=wxd]').textContent=cityOf(g)?'正在获取天气…':'请在设置中选择城市';return}
     if(w.err){q('[data-k=wxd]').textContent=w.err;return}
     if(w.temp==null)return;
     const c=wx(w.code);
     q('[data-k=wxe]').textContent=c.e;
     q('[data-k=wxt]').textContent=Math.round(w.temp)+'°';
-    q('[data-k=wxd]').innerHTML=`${esc(w.city)} · ${c.t}<br>湿度 ${w.hum}% · 风速 ${Math.round(w.wind)}km/h`;
-    q('[data-k=wxdays]').innerHTML=w.days.slice(1,6).map(d=>`<div>${WEEK(d.d)}<b>${wx(d.code).e}</b>${Math.round(d.min)}~${Math.round(d.max)}°</div>`).join('');
+    q('[data-k=wxd]').innerHTML=`${esc(w.city)} · ${esc(w.text||c.t)}<br>湿度 ${w.hum??"—"}% · 风速 ${w.wind==null?"—":Math.round(w.wind)}km/h`;
+    q('[data-k=wxdays]').innerHTML=w.days.slice(1,6).map(d=>`<div>${WEEK(d.d)}<b>${wx(d.code).e}</b>${d.min==null?'—':Math.round(d.min)}~${d.max==null?'—':Math.round(d.max)}°</div>`).join('');
   });
 }
 function onLine(force){
@@ -56,9 +57,10 @@ function tickBars(){const pl=!!(LIVE.media&&LIVE.media.playing);
   for(let i=0;i<16;i++){const tgt=pl?(.25+Math.random()*.75)*(1-Math.abs(i-6)/16):.12;barH[i]+=(tgt-barH[i])*.5}
   qa('.bars').forEach(b=>[...b.children].forEach((x,i)=>x.style.height=Math.round(barH[i%16]*100)+'%'))}
 function updateFpsWidgets(){
-  const hz=ENV.hz||60, status=LIVE.fps;
+  const status=LIVE.fps;
   for(const el of qa('.wg[data-t="fps"]')){
     const w=S.widgets.find(item=>item.id===el.dataset.id);
+    const hz=fpsDisplay(w?.fpsDisp).hz||ENV.hz||60;
     const mode=w?.fpsMode||'game', live=mode==='display'?null:status[mode];
     const history=live?.recent||[], fromRound=mode==='game'&&live&&live.pid===status.round?.pid;
     const min=fromRound?status.round.min:history.length?Math.min(...history):0;
@@ -80,7 +82,7 @@ function loop(n){const raw=(n-last)/1000,dt=Math.min(.2,raw);last=n;
   const busy=!LIVE.paused&&(LIVE.media&&LIVE.media.playing&&L.querySelector('.bars'));
   if(busy)requestAnimationFrame(loop);else setTimeout(()=>requestAnimationFrame(loop),240)}
 document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);
-window.onLive=k=>{
+function onDesktopLive(k){
   if(k==='fps'||k==='env'||k==='pause')updateFpsWidgets();
   if(k==='pause'){if(LIVE.paused&&ROLE==='deskTop'){hideCtx();if(cropOpen)closeCrop();}document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);reportHit(true)}
   if(k==='env'||k==='pause')syncFolderEnvironment();

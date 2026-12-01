@@ -253,4 +253,34 @@ function quitPresentMon(pid){
   }
   return false;
 }
-module.exports = { ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
+// MIB_IF_ROW2 来自 netioapi.h。由 koffi 计算对齐，直接读取表内计数，避免复制网卡名称等数据。
+const ipHelper=koffi.load('iphlpapi.dll');
+const getIfTable2=ipHelper.func('uint32 __stdcall GetIfTable2(_Out_ void **)');
+const freeMibTable=ipHelper.func('void __stdcall FreeMibTable(void *)');
+const ifRow=koffi.struct({
+  luid:'uint64',index:'uint32',guid:'uint8[16]',alias:'uint16[257]',description:'uint16[257]',
+  addrLen:'uint32',addr:'uint8[32]',permanent:'uint8[32]',mtu:'uint32',type:'uint32',
+  tunnel:'uint32',medium:'uint32',physical:'uint32',access:'uint32',direction:'uint32',flags:'uint8',
+  status:'uint32',admin:'uint32',media:'uint32',network:'uint8[16]',connection:'uint32',
+  txSpeed:'uint64',rxSpeed:'uint64',rx:'uint64',inStats:'uint64[8]',tx:'uint64',outStats:'uint64[8]'
+});
+const ifTable=koffi.struct({count:'uint32',first:ifRow});
+const ifFields=Object.fromEntries(['luid','type','status','flags','rx','tx'].map(k=>[k,koffi.offsetof(ifRow,k)]));
+function networkCounters(){
+  const ptr=[null];if(getIfTable2(ptr)!==0)return null;
+  try{
+    const count=koffi.decode(ptr[0],'uint32'),stride=koffi.sizeof(ifRow),start=koffi.offsetof(ifTable,'first');
+    // Electron 不支持将系统分配的内存直接包装为外部 ArrayBuffer。
+    const rows=new Map(),read=(offset,type)=>koffi.decode(ptr[0],offset,type);
+    for(let i=0;i<count;i++){
+      const p=start+i*stride;
+      if(read(p+ifFields.type,'uint32')===24 || read(p+ifFields.status,'uint32')!==1)continue;
+      // NDIS 过滤模块重复上报底层网卡的计数。
+      if(read(p+ifFields.flags,'uint8')&2)continue;
+      rows.set(read(p+ifFields.luid,'uint64'),{rx:BigInt(read(p+ifFields.rx,'uint64')),tx:BigInt(read(p+ifFields.tx,'uint64'))});
+    }
+    return rows;
+  }finally{freeMibTable(ptr[0]);}
+}
+
+module.exports = { networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };

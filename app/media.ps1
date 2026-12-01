@@ -1,4 +1,4 @@
-﻿# 星叙媒体助手：读取系统媒体会话（SMTC）与网络流量，每秒输出一行 JSON；从标准输入接收 play / next / prev
+﻿# 星叙媒体助手：读取系统媒体会话（SMTC），每秒输出一行 JSON；从标准输入接收 play / next / prev
 param([string]$thumbDir)
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,6 +18,11 @@ function Await($op, [Type]$t) {
 [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 if ($null -eq $mgr) { exit 1 }
+
+Add-Type -Namespace XingXu -Name WorkingSet -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(System.IntPtr process, System.IntPtr min, System.IntPtr max);'
+[GC]::Collect()
+[GC]::WaitForPendingFinalizers()
+[void][XingXu.WorkingSet]::SetProcessWorkingSetSize([IntPtr](-1), [IntPtr](-1), [IntPtr](-1))
 
 # 标准输入用原始流异步读取，不阻塞主循环
 $stdin = [Console]::OpenStandardInput(); $buf = New-Object byte[] 1024; $pend = ''
@@ -72,13 +77,7 @@ while ($true) {
     }
     $readTask = $stdin.ReadAsync($buf, 0, 1024)
   }
-  # 网络流量（全部活动网卡累计字节）
-  $rx = 0; $tx = 0
-  foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-    if ($ni.OperationalStatus -ne 'Up' -or $ni.NetworkInterfaceType -eq 'Loopback') { continue }
-    $st = $ni.GetIPStatistics(); $rx += $st.BytesReceived; $tx += $st.BytesSent
-  }
-  $o = [ordered]@{ net = @{ rx = $rx; tx = $tx }; media = $null }
+  $o = [ordered]@{ media = $null }
   $ses = $mgr.GetCurrentSession()
   if ($ses) {
     $p = Await ($ses.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])

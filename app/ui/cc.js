@@ -3,7 +3,7 @@ const NAV=[['home','','概览'],['widgets','','桌面插件'],['taskbar','
 let page='home',selW=null,selT=null;
 function renderNav(){$('#nav').innerHTML=NAV.map(([k,ic,n])=>`<a data-go="${k}" class="${page===k?'on':''}"><i class="i">${ic}</i>${n}</a>`).join('')+`<div class="slogan">让桌面有光，<br>让旋律被看见。</div>`}
 function go(p){p=p||'home';const [pg,id]=p.split(':');page=NAV.some(n=>n[0]===pg)?pg:'home';
-  X.fpsPage(page==='fps');if(id&&page==='widgets')selW=id;if(id&&page==='tbw')selT=id;renderNav();renderPage();$('#page').scrollTop=0}
+  X.ccPage(page);if(id&&page==='widgets')selW=id;if(id&&page==='tbw')selT=id;renderNav();renderPage();$('#page').scrollTop=0}
 $('#nav').addEventListener('click',ev=>{const a=ev.target.closest('[data-go]');if(a)go(a.dataset.go)});
 document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>X.win(b.dataset.act));
 // 控制中心外观始终跟随全局样式预设
@@ -17,6 +17,7 @@ const rng=(k,v,min,max,unit='')=>`<input type="range" data-rg="${k}" min="${min}
 const col=(k,v)=>`<input type="color" data-col="${k}" value="${v}">`;
 // 城市：可从常用城市列表选择，也可直接输入；ph 为留空时的提示
 const city=(k,v,ph)=>`<span class="cbox"><input class="tin city" data-city="1" data-txt="${k}" value="${esc(v||'')}" placeholder="${esc(ph)}" spellcheck="false" autocomplete="off"><span class="csug"></span></span>`;
+const wxSource=()=>set('','天气信息来源','',seg('settings.wxSrc',{cma:'中国气象局',openmeteo:'全球气象',wttr:'wttr.in'},S.settings.wxSrc));
 const dispName=d=>d.primary?`主屏（${d.w}×${d.h}）`:`扩展屏 ${d.no}${d.label?' · '+d.label:''}（${d.w}×${d.h}）`;
 function dispPick(k,v){const L=ENV.displays||[];if(!L.find(d=>d.id===v))v='primary';
   return L.length>1?sel(k,L.map(d=>[d.id,dispName(d)]),v):'<span class="muted">未检测到扩展屏</span>'}
@@ -81,7 +82,7 @@ function pageWidgets(){
     ${w.type==='launch'||w.type==='sysentry'?set('','排列方向',w.type==='launch'?'把桌面快捷方式或文件拖进 Dock 即可添加，自动均分间距':'',seg('w.dir',{h:'横向排列',v:'纵向排列'},w.s.dir==='v'?'v':'h')):''}
     ${w.type==='sys'?set('','显示项','',Object.entries({cpu:'CPU',mem:'内存',disk:'磁盘',net:'网络'}).map(([k,n])=>`<span class="chk ${S.sysItems[k]?'on':''}" data-ck="sysItems.${k}"><i class="i">${S.sysItems[k]?IC.check:''}</i>${n}</span>`).join('')):''}
     ${w.type==='lyrics'?set('','歌词样式','字号、颜色、模式等请在「音乐歌词」页调整',`<button class="btn sm" data-goto="music">前往</button>`):''}
-    ${w.type==='weather'?set('','城市','从列表选择或直接输入；留空则使用「设置」中的默认城市',city('w.city',w.city,'默认：'+(S.settings.city||'未设置'))):''}
+    ${w.type==='weather'?wxSource()+set('','城市','从列表选择或直接输入；留空则使用「设置」中的默认城市',city('w.city',w.city,'默认：'+(S.settings.city||'未设置'))):''}
     </div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn pri" data-b="syncAll"><i class="i">&#xE8C8;</i>样式应用到全部插件</button><button class="btn" data-b="wReset">恢复默认</button></div>`;
 }

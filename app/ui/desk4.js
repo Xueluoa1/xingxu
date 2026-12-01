@@ -131,6 +131,7 @@ function cropFor(w){if(ROLE==='deskTop')openCrop(w);else X.send('deskTop','crop'
 X.on('pick',({id,fit})=>{const w=findW(id);if(w&&mine(w))pickImage(w,fit)});
 // 日期变化时刷新日历
 let today=new Date().getDate();setInterval(()=>{const d=new Date().getDate();if(d!==today){today=d;qa('.wg[data-t=calendar]').forEach(e=>{const w=findW(e.dataset.id);mountWidget(w,e)})}},60000);
+window.onLive=onDesktopLive;
 renderWidgets();requestAnimationFrame(loop);
 
 /* 相框绑定路径：选择程序或文件 */

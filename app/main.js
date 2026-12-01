@@ -43,7 +43,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 let N = null; // native，在 ready 后加载
 const W = {}; // desk / deskTop / bar / cc
 let S = null, tray = null;
-let fps=null, fpsPage=false, lastHz=0;
+let fps=null, fpsPage=false, lastDisplays='';
 const HIDDEN = process.argv.includes('--hidden');
 
 /* ---------------- 状态 ---------------- */
@@ -75,7 +75,7 @@ function defState() {
     clock: { h24: true, sec: true },
     sysItems: { cpu: true, mem: true, disk: true, net: true },
     todos: [{ t: '右键桌面插件，切换样式或调整大小', d: false }, { t: '把桌面快捷方式拖进快捷启动 Dock', d: false }],
-    settings: { auto: true, fullpause: true, city: '深圳', fpsRecord:true, fpsAutoElevate:false },
+    settings: { auto: true, fullpause: true, city: '深圳', wxSrc:'cma', fpsDisp:'follow', fpsRecord:true, fpsAutoElevate:false },
   };
 }
 let _u = Date.now(); function uid() { return 'k' + (_u++).toString(36); }
@@ -85,6 +85,8 @@ const TBW_REMOVED = ['music', 'quick'];
 const TB_STYLE_MAP = { neu: 'classic', mono: 'dark' };
 function migrate(o) {
   o.settings ||= {};
+  if(!['cma','openmeteo','wttr'].includes(o.settings.wxSrc))o.settings.wxSrc='cma';
+  o.settings.fpsDisp ??= 'follow';
   o.settings.fpsRecord ??= true;
   o.settings.fpsAutoElevate ??= false;
   if (Array.isArray(o.tbw)) o.tbw = o.tbw.filter(w => w && !TBW_REMOVED.includes(w.type));
@@ -134,6 +136,7 @@ function flushState() {
     fs.writeFileSync(CFG + '.tmp', JSON.stringify(S));
     fs.renameSync(CFG + '.tmp', CFG);
     collectImages();
+    if(imageCleanupEnabled && fps && !fps.history.error)collectIcons(S,fps.history.rows,fps.round);
   } catch (e) { console.error(e); }
 }
 function saveState() {
@@ -147,7 +150,7 @@ function broadcast(ch, data, exceptWc) {
 // 壁纸副本：玻璃风格插件用它绘制磨砂背景（透明窗口无法直接模糊真实桌面）
 // 来源优先级：Wallpaper Engine 当前壁纸（按插件所在显示器）> 系统壁纸
 let wall = { key: '', url: '' }, wallBusy = false;
-const IMG_EXT = /\.(jpe?g|png|bmp|webp)$/i, VID_EXT = /\.(mp4|webm|mkv|avi|mov|wmv|gif)$/i;
+const VID_EXT = /\.(mp4|webm|mkv|avi|mov|wmv|gif)$/i;
 // 读取 Wallpaper Engine 配置，返回插件所在显示器正在使用的壁纸文件
 let weExe = '', weAt = 0;
 function wallpaperEngineFile() {
@@ -177,30 +180,44 @@ function stillOf(file) {
   }
   return file;
 }
-let wallN = 0;
-async function makeWallImage(src) {
-  const dst = path.join(TMP, 'wall' + (++wallN % 2) + '.img');
-  if (IMG_EXT.test(src)) { fs.copyFileSync(src, dst); return dst; }
-  const img = await nativeImage.createThumbnailFromPath(path.normalize(src), { width: 1920, height: 1080 });
-  if (img.isEmpty()) return '';
-  fs.writeFileSync(dst, img.toJPEG(90));
-  return dst;
+let wallN=0,wallTimer=null,wallGeneration=0;
+async function makeWallImage(src){
+  const video=VID_EXT.test(src);
+  let img;
+  try{img=await nativeImage.createThumbnailFromPath(path.normalize(src),{width:960,height:540});}catch{}
+  if(!video&&(!img||img.isEmpty()))img=nativeImage.createFromPath(src);
+  if(!img||img.isEmpty())return '';
+  const {width,height}=img.getSize(),scale=Math.min(1,960/width,540/height);
+  if(scale<1)img=img.resize({width:Math.max(1,Math.floor(width*scale)),height:Math.max(1,Math.floor(height*scale)),quality:'good'});
+  const dst=path.join(TMP,'wall'+(++wallN%2)+'.jpg');
+  fs.writeFileSync(dst,img.toJPEG(85));return dst;
+}
+function updateWallpaperDemand(){
+  const needed=S.settings.frost!==false&&!S.settings.frostImg&&S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&['glass','glass2'].includes(w.s.preset||S.preset));
+  if(needed&&!wallTimer){wallTimer=setInterval(syncWallpaper,10000);syncWallpaper();}
+  if(!needed&&wallTimer){
+    clearInterval(wallTimer);wallTimer=null;wallGeneration++;
+    wall={key:'',url:''};broadcast('env',env());
+  }
 }
 function syncWallpaper() {
-  if (wallBusy) return;
+  if (!wallTimer||wallBusy) return;
+  const generation=wallGeneration;
   let src = '';
   try { const we = wallpaperEngineFile(); if (we) src = stillOf(we); } catch (_) {}
   if (!src || !fs.existsSync(src)) { try { src = N.wallpaperPath(); } catch (_) {} }
   if (!src || !fs.existsSync(src)) src = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
   if (!fs.existsSync(src)) { if (wall.url) { wall = { key: '', url: '' }; broadcast('env', env()); } return; }
-  const key = src + '|' + fs.statSync(src).mtimeMs;
+  const stat=fs.statSync(src,{throwIfNoEntry:false});if(!stat)return;
+  const key = src + '|' + stat.mtimeMs;
   if (key === wall.key) return;
   if (DEBUG) console.log('[wall]', src);
   wallBusy = true;
   makeWallImage(src).then(dst => {
+    if(generation!==wallGeneration)return;
     if (dst) { wall = { key, url: pathToFileURL(dst).href + '?v=' + Date.now() }; broadcast('env', env()); }
     else wall.key = key; // 取不到图就不再反复尝试
-  }).catch(() => { wall.key = key; }).finally(() => { wallBusy = false; });
+  }).catch(() => { if(generation===wallGeneration)wall.key=key; }).finally(() => { wallBusy=false;if(generation!==wallGeneration)syncWallpaper(); });
 }
 /* ---------------- 显示器：桌面插件与任务栏挂件可分别放在主屏或扩展屏 ---------------- */
 // 设置值为 'primary' 或显示器 id；所选显示器断开时回到主屏
@@ -214,7 +231,7 @@ function displayList() {
   const p = screen.getPrimaryDisplay().id;
   let n = 0;
   return screen.getAllDisplays().sort((a, b) => (b.id === p) - (a.id === p) || a.bounds.x - b.bounds.x)
-    .map(d => ({ id: d.id === p ? 'primary' : String(d.id), primary: d.id === p, no: d.id === p ? 0 : ++n, label: d.label || '', w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) }));
+    .map(d => ({ id: d.id === p ? 'primary' : String(d.id), primary: d.id === p, hz:screenHz(d), no: d.id === p ? 0 : ++n, label: d.label || '', w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) }));
 }
 function screenHz(d){
   const p=screen.dipToScreenPoint({x:d.bounds.x+Math.floor(d.bounds.width/2),y:d.bounds.y+Math.floor(d.bounds.height/2)});
@@ -223,20 +240,30 @@ function screenHz(d){
 }
 function env() {
   const d = deskDisplay();
-  const hz=screenHz(d);
-  return { version: VERSION, hz, paused:fullscreen.desk, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: wall.url, tb: tbResult, displays: displayList(), deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
+  const displays=displayList(),hz=displays.find(x=>x.id===(d.id===screen.getPrimaryDisplay().id?'primary':String(d.id)))?.hz||60;
+  return { version: VERSION, hz, paused:fullscreen.desk, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: wall.url, tb: tbResult, displays, deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
 }
 // 工作区变化只更新窗口，桌面层按当前可用空间显示已保存的布局。
 let deskKey = '';
+function fitDesktopLayer(b, wa) {
+  const fits = () => {
+    const r = b.getBounds();
+    return r.x === wa.x && r.y === wa.y && r.width === wa.width && r.height === wa.height;
+  };
+  if (fits()) return;
+  b.setBounds(wa);
+  // 跨屏时第一次移动会更新窗口 DPI，在目标屏上再次核对尺寸。
+  if (!fits()) b.setBounds(wa);
+}
 function placeDesk() {
-  const d = deskDisplay(), wa = d.workArea, key = d.id + JSON.stringify(wa);
+  const d = deskDisplay(), wa = d.workArea, key = JSON.stringify([d.id, d.scaleFactor, d.rotation, wa]);
   if (key === deskKey) return;
   const changed = deskKey !== '';
   deskKey = key;
-  for (const k of ['desk', 'deskTop']) { const b = W[k]; if (b && !b.isDestroyed()) { b.setBounds(wa); b.setBounds(wa); } }
+  for (const k of ['desk', 'deskTop']) { const b = W[k]; if (b && !b.isDestroyed()) fitDesktopLayer(b, wa); }
   broadcast('env', env());
   if (W.desk && !W.desk.isDestroyed()) N.pinToDesktop(W.desk);
-  if (changed) { wall.key = ''; syncWallpaper(); }
+  if (changed) { wall.key='';wallGeneration++;syncWallpaper(); }
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -247,21 +274,65 @@ function debugLog(b, tag) {
   b.webContents.on('render-process-gone', (_e, d) => console.log(`[${tag}] gone`, d));
 }
 const UI = f => path.join(__dirname, 'ui', f);
+function visibleWidget(w){return S.on.widgets && w.vis && (w.type!=='lyrics'||S.on.dlyric);}
+function topWidget(w){return w.top || (w.type==='lyrics' && S.ly.top);}
+let topIdle=null;
+function ensureDeskTop(){
+  if(!W.deskTop)W.deskTop=overlay('deskTop');
+  return W.deskTop;
+}
+function retireLayer(role){
+  const b=W[role];if(!b)return;
+  W[role]=null;
+  if(!b.isDestroyed())b.close();
+}
+function updateTopIdle(){
+  const b=W.deskTop;if(!b)return;
+  if(S.widgets.some(w=>visibleWidget(w)&&topWidget(w))||b._hit.capture||b._folderPicker||b._pendingRelay){
+    clearTimeout(topIdle);topIdle=null;
+  }else if(!topIdle){
+    topIdle=setTimeout(()=>{topIdle=null;if(W.deskTop===b)retireLayer('deskTop');},3000);
+  }
+}
+function syncLayers(){
+  const visible=S.widgets.filter(visibleWidget);
+  if(visible.some(w=>!topWidget(w))){if(!W.desk)W.desk=overlay('desk');}else retireLayer('desk');
+  if(visible.some(topWidget))ensureDeskTop();
+  updateTopIdle();
+  if(S.on.tbw&&S.tbw.some(w=>w.type!=='lyric'||S.on.tlyric)){
+    if(!W.bar){barShown=false;W.bar=makeBar();}
+  }else retireLayer('bar');
+}
+async function sendTop(ch,data){
+  const b=ensureDeskTop();b._pendingRelay=(b._pendingRelay||0)+1;updateTopIdle();
+  try{
+    if(await b._loaded && b===W.deskTop&&!b.isDestroyed()){
+      fitDesktopLayer(b, deskDisplay().workArea);
+      b.webContents.send('relay:'+ch,data);
+    }
+  }
+  finally{b._pendingRelay--;updateTopIdle();}
+}
 function overlay(role) {
   const wa = deskDisplay().workArea;
   const b = new BrowserWindow({
     x: wa.x, y: wa.y, width: wa.width, height: wa.height, show: false, frame: false, transparent: true, resizable: false, movable: false,
     minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, type: 'toolbar', alwaysOnTop: role === 'deskTop',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck:false, backgroundThrottling: false },
   });
-  b.loadFile(UI('desk.html'), { query: { role } });
+  // 按需新建的窗口可能被 Windows 限制成主屏大小，此时工作区缓存没有变化。
+  fitDesktopLayer(b, wa);
+  b._loaded=b.loadFile(UI('desk.html'), { query: { role } }).then(()=>true,()=>false);
+  b.on('closed',()=>{if(W[role]&&W[role]!==b)return;W[role]=null;if(role==='deskTop'){clearTimeout(topIdle);topIdle=null;W.desk?.webContents.send('relay:folderSource',null);}});
   debugLog(b, role);
   b.setIgnoreMouseEvents(true, { forward: true });
   b._ignore = true; b._hit = { rects: [], capture: false };
   b.once('ready-to-show', () => {
+    if(b!==W[role])return;
+    fitDesktopLayer(b, deskDisplay().workArea);
     if (role === 'desk') { N.pinToDesktop(b); hookBottom(b); }
     else b.setAlwaysOnTop(true, 'pop-up-menu');
-    b.showInactive();
+    if(role==='desk'||!fullscreen.desk)b.showInactive();
   });
   if (role === 'desk') b.on('focus', () => N.pinToDesktop(b));
   if (role === 'deskTop') b.on('blur', () => dismissFolder(b));
@@ -283,13 +354,14 @@ function makeBar() {
   const b = new BrowserWindow({
     x: 0, y: 0, width: 400, height: 48, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false,
     maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: false, type: 'toolbar', alwaysOnTop: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck:false, backgroundThrottling: false },
   });
   b.loadFile(UI('bar.html'), { query: { role: 'bar' } });
   debugLog(b, 'bar');
   b.setIgnoreMouseEvents(true, { forward: true });
   b._ignore = true; b._hit = { rects: [], capture: false };
-  b.once('ready-to-show', () => { placeBar(); b.setAlwaysOnTop(true, 'screen-saver'); b.showInactive(); });
+  b.on('closed',()=>{if(W.bar===b)W.bar=null;});
+  b.once('ready-to-show', () => { if(b!==W.bar)return;b.setAlwaysOnTop(true, 'screen-saver');placeBar(); });
   return b;
 }
 function openCC(page) {
@@ -299,16 +371,23 @@ function openCC(page) {
     if (page) W.cc.webContents.send('relay:go', page);
     return;
   }
+  ccPage=page?.split(':')[0]||'home';
   const b = new BrowserWindow({
     width: 1000, height: 660, show: false, frame: false, backgroundColor: '#eceef1', resizable: false, maximizable: false, fullscreenable: false,
     title: '星叙 · 控制中心', icon: path.join(__dirname, 'icon.ico'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck:false },
+  });
+  b.once('ready-to-show',()=>{
+    if(b!==W.cc)return;
+    b.show();
+    // Windows 隐藏启动可覆盖首次 ShowWindow 请求。
+    if(!b.isVisible()&&!b.isMinimized())b.show();
   });
   b.loadFile(UI('cc.html'), { query: { role: 'cc', page: page || '' } });
   debugLog(b, 'cc');
-  b.once('ready-to-show', () => b.show());
-  for(const event of ['restore','minimize','show','hide'])b.on(event,()=>{if(fps)fps.page=fpsPage && b.isVisible() && !b.isMinimized();});
-  b.on('closed', () => { W.cc = null; fpsPage=false;if(fps)fps.page=false; });
+  const syncVisibility=()=>setImmediate(()=>{if(W.cc!==b||b.isDestroyed())return;if(fps)fps.page=fpsPage&&b.isVisible()&&!b.isMinimized();syncMedia();});
+  for(const event of ['restore','minimize','show','hide'])b.on(event,syncVisibility);
+  b.on('closed', () => { W.cc = null; fpsPage=false;if(fps)fps.page=false;syncMedia(); });
   W.cc = b;
 }
 
@@ -380,7 +459,7 @@ function syncTopVisibility(paused){
 }
 
 /* ---------------- 系统资源 ---------------- */
-let lastCpu = os.cpus(), netPrev = null, netRate = { down: 0, up: 0 };
+let lastCpu = os.cpus(), netPrev = null;
 function sysLoop() {
   const c = os.cpus();
   let idle = 0, total = 0;
@@ -390,29 +469,55 @@ function sysLoop() {
   const mem = (1 - os.freemem() / os.totalmem()) * 100;
   let disk = 0;
   try { const st = fs.statfsSync(process.env.SystemDrive + '\\'); disk = (1 - st.bavail / st.blocks) * 100; } catch (_) {}
-  broadcast('sys', { cpu, mem, disk, down: netRate.down, up: netRate.up });
+  const now=performance.now(),rows=N.networkCounters();
+  let down=0,up=0;
+  if(rows && netPrev){
+    const seconds=(now-netPrev.at)/1000;
+    for(const [id,row] of rows){
+      const old=netPrev.rows.get(id);
+      if(old && seconds>0){down+=Number(row.rx>=old.rx?row.rx-old.rx:0n)/seconds;up+=Number(row.tx>=old.tx?row.tx-old.tx:0n)/seconds;}
+    }
+  }
+  netPrev=rows?{rows,at:now}:null;
+  broadcast('sys', { cpu, mem, disk, down, up });
 }
 
 /* ---------------- 媒体（SMTC 助手） ---------------- */
 let media = null, mediaProc = null, mediaKey = '';
+let ccPage='home',mediaRetry=null;
+function needsMedia(){
+  return !quitting && (S.widgets.some(w=>visibleWidget(w)&&(w.type==='music'||w.type==='lyrics')) ||
+    S.on.tbw&&S.on.tlyric&&S.tbw.some(w=>w.type==='lyric') ||
+    W.cc?.isVisible()&&!W.cc.isMinimized()&&['home','music'].includes(ccPage));
+}
+function syncMedia(){
+  if(needsMedia()){if(!mediaProc&&!mediaRetry)startMedia();return;}
+  clearTimeout(mediaRetry);mediaRetry=null;
+  if(!mediaProc&&!media&&!lyr.key)return;
+  const child=mediaProc;mediaProc=null;child?.kill();
+  media=null;mediaKey='';clock=null;hint=null;tl=null;lyr={key:'',list:[],idx:0};
+  broadcast('media',null);sendLyrics();
+}
 function startMedia() {
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  mediaProc = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'media.ps1'), '-thumbDir', TMP], { windowsHide: true });
+  const child=mediaProc = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'media.ps1'), '-thumbDir', TMP], { windowsHide: true });
   let buf = '';
   mediaProc.stdout.setEncoding('utf8');
   mediaProc.stdout.on('data', d => {
+    if(child!==mediaProc)return;
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onMediaLine(l); }
   });
-  mediaProc.on('exit', () => { mediaProc = null; if (!quitting) setTimeout(startMedia, 3000); });
+  child.stdin.on('error',()=>{});
+  child.on('error',e=>{if(DEBUG)console.log('[media]',e.message);});
+  child.once('close',()=>{
+    if(mediaProc!==child)return;
+    mediaProc=null;
+    if(needsMedia())mediaRetry=setTimeout(()=>{mediaRetry=null;syncMedia();},3000);
+  });
 }
 function onMediaLine(l) {
   let o; try { o = JSON.parse(l); } catch (_) { return; }
-  if (o.net) {
-    const now = { rx: o.net.rx, tx: o.net.tx, t: Date.now() };
-    if (netPrev && now.t > netPrev.t) { const dt = (now.t - netPrev.t) / 1000; netRate = { down: Math.max(0, now.rx - netPrev.rx) / dt, up: Math.max(0, now.tx - netPrev.tx) / dt }; }
-    netPrev = now;
-  }
   const m = o.media;
   if (!m) { if (media) { media = null; mediaKey = ''; broadcast('media', null); } return; }
   m.thumbUrl = m.thumb ? pathToFileURL(m.thumb).href + '?t=' + encodeURIComponent(m.title + m.artist) : '';
@@ -484,6 +589,7 @@ async function findLyrics(m) {
       try {
         const l = await getJSON('https://music.163.com/api/song/lyric?lv=1&kv=1&tv=-1&id=' + s.id);
         const t = l.lrc && l.lrc.lyric;
+        if (lyr.key !== key) return;
         if (t && /\[\d+:\d+/.test(t)) { lyr.list.push({ src: '网易云音乐 · ' + s.name + ' - ' + (s.artists || []).map(a => a.name).join('/'), lrc: t }); if (lyr.list.length === 1) sendLyrics(); }
       } catch (_) {}
       if (lyr.list.length >= 3) break;
@@ -493,43 +599,20 @@ async function findLyrics(m) {
   if (!lyr.list.length) {
     try {
       const r = await getJSON('https://lrclib.net/api/search?track_name=' + encodeURIComponent(m.title) + '&artist_name=' + encodeURIComponent(m.artist || ''));
+      if (lyr.key !== key) return;
       (r || []).filter(x => x.syncedLyrics && near(norm(x.trackName), title)).slice(0, 3).forEach(x => lyr.list.push({ src: 'LRCLIB · ' + x.trackName + ' - ' + x.artistName, lrc: x.syncedLyrics }));
     } catch (_) {}
   }
   sendLyrics();
 }
-function sendLyrics() {
+function lyricsPayload() {
   const c = lyr.list[lyr.idx];
-  broadcast('lyrics', { key: lyr.key, lrc: c ? c.lrc : '', src: c ? c.src : '', idx: lyr.idx, total: lyr.list.length, searching: !c });
+  return { key: lyr.key, lrc: c ? c.lrc : '', src: c ? c.src : '', idx: lyr.idx, total: lyr.list.length, searching: !!lyr.key && !c };
 }
+function sendLyrics(){broadcast('lyrics',lyricsPayload());}
 
-/* ---------------- 天气：Open-Meteo，连不上时改用 wttr.in ---------------- */
-const weathers = {}; // 城市 → 天气数据
-// wttr.in 天气代码 → WMO 代码（界面统一按 WMO 显示）
-const WWO = { 113: 0, 116: 2, 119: 3, 122: 3, 143: 45, 248: 45, 260: 48, 176: 80, 263: 51, 266: 53, 281: 56, 284: 57, 293: 61, 296: 61, 299: 63, 302: 63, 305: 65, 308: 65,
-  311: 66, 314: 67, 353: 80, 356: 81, 359: 82, 179: 71, 182: 66, 185: 66, 227: 73, 230: 75, 317: 66, 320: 71, 323: 71, 326: 71, 329: 73, 332: 73, 335: 75, 338: 75,
-  350: 77, 362: 85, 365: 85, 368: 85, 371: 86, 374: 77, 377: 77, 200: 95, 386: 95, 389: 95, 392: 96, 395: 96 };
-async function weatherOpenMeteo(city) {
-  const g = await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name=' + encodeURIComponent(city));
-  const p = g.results && g.results[0];
-  if (!p) return { notFound: true };
-  const f = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&timezone=auto&forecast_days=6` +
-    '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min');
-  return {
-    city: p.name, temp: f.current.temperature_2m, code: f.current.weather_code, hum: f.current.relative_humidity_2m, wind: f.current.wind_speed_10m,
-    days: f.daily.time.map((d, i) => ({ d, code: f.daily.weather_code[i], max: f.daily.temperature_2m_max[i], min: f.daily.temperature_2m_min[i] })),
-  };
-}
-async function weatherWttr(city) {
-  const f = await getJSON('https://wttr.in/' + encodeURIComponent(city) + '?format=j1&lang=zh');
-  const c = f.current_condition && f.current_condition[0];
-  if (!c) return { notFound: true };
-  const code = n => WWO[+n] ?? 3;
-  return {
-    city, temp: +c.temp_C, code: code(c.weatherCode), hum: +c.humidity, wind: +c.windspeedKmph,
-    days: (f.weather || []).map(d => ({ d: d.date, code: code((d.hourly && d.hourly[4] || d.hourly[0] || {}).weatherCode), max: +d.maxtempC, min: +d.mintempC })),
-  };
-}
+const {fetchCity}=require('./weather');
+const weathers=Object.create(null);
 // 用到的城市：默认城市 + 插件 / 挂件单独指定的城市
 function weatherCities() {
   const set = new Set();
@@ -539,23 +622,29 @@ function weatherCities() {
   S.tbw.forEach(w => { if (w.type === 'weather') add(w.city); });
   return [...set];
 }
-const wxBusy = new Set();
-async function fetchWeather(city, force) {
-  const old = weathers[city];
-  if (wxBusy.has(city) || (!force && old && old.at && Date.now() - old.at < (old.err ? 5 : 30) * 60e3)) return;
-  wxBusy.add(city);
-  let r = null;
-  for (const src of [weatherOpenMeteo, weatherWttr]) {
-    try { r = await src(city); if (r && !r.notFound) break; } catch (e) { if (DEBUG) console.log('weather', src.name, e.message); r = null; }
-  }
-  wxBusy.delete(city);
-  if (r && !r.notFound) weathers[city] = { q: city, at: Date.now(), ...r };
-  else if (r && r.notFound) weathers[city] = { q: city, at: Date.now(), city, err: '未找到城市「' + city + '」' };
-  else if (!old || old.err) weathers[city] = { q: city, at: Date.now(), city, err: '天气获取失败，稍后重试' };
-  else return;
-  broadcast('weather', weathers[city]);
+const wxBusy=new Map();
+let weatherSource;
+async function fetchWeather(city,force){
+  const old=weathers[city],src=weatherSource;
+  if(wxBusy.has(city)||(!force&&old&&Date.now()-old.at<(old.err?5:30)*60e3))return;
+  const ticket=Symbol();wxBusy.set(city,ticket);
+  try{
+    let r;
+    try{r=await fetchCity(src,city,getJSON);}catch(e){if(DEBUG)console.log('[weather]',city,e.message);}
+    if(wxBusy.get(city)!==ticket)return;
+    if(!r && old&&!old.err)return;
+    const value=r&&!r.notFound?r:{city,err:r?.notFound?'未找到城市「'+city+'」':'天气获取失败，稍后重试'};
+    weathers[city]={...value,q:city,at:Date.now()};broadcast('weather',weathers[city]);
+  }finally{if(wxBusy.get(city)===ticket)wxBusy.delete(city);}
 }
-function weatherLoop(force) { weatherCities().forEach(c => fetchWeather(c, force)); }
+function weatherLoop(force){
+  if(weatherSource!==S.settings.wxSrc){
+    weatherSource=S.settings.wxSrc;wxBusy.clear();
+    for(const k of Object.keys(weathers))delete weathers[k];
+    broadcast('weather',null);force=true;
+  }
+  weatherCities().forEach(c=>fetchWeather(c,force));
+}
 
 /* ---------------- 任务栏着色 ---------------- */
 let tbKey = '', tbTimer = null, tbResult = null;
@@ -623,6 +712,7 @@ function buildTray() {
 }
 function toggle(k) { S.on[k] = !S.on[k]; applyState(null); }
 function applyState(fromWc) {
+  syncLayers();syncMedia();updateWallpaperDemand();
   if(fullscreen.desk)syncTopVisibility(true);
   saveState();
   broadcast('state', S, fromWc);
@@ -663,14 +753,19 @@ ipcMain.on('widget:geometry', (e, { id, x, y, w, h }) => {
   flushState();
   broadcast('state', S);
 });
-ipcMain.on('env:get', e => { e.returnValue = { ...env(), media, weathers }; });
+ipcMain.on('env:get', e => { e.returnValue = { ...env(), media, lyrics:lyricsPayload(), weathers }; });
 ipcMain.on('relay', (e, { to, ch, data }) => {
   if (to === 'main') { if (ch === 'cc') openCC(data);
     if (ch === 'focusFolder' && e.sender === W.deskTop?.webContents && S.on.widgets && !fullscreen.desk && S.widgets.some(w => w.type === 'folder' && w.id === data && w.vis)) W.deskTop.focus();
     return; }
+  if(to==='deskTop' && (ch==='folderExpand'||ch==='crop') && [W.desk,W.cc].some(w=>w?.webContents===e.sender)){
+    const w=S.widgets.find(w=>w.id===(ch==='crop'?data:data?.id));
+    if(w && (ch==='crop'?w.s?.img:w.type==='folder'&&visibleWidget(w)))sendTop(ch,data);
+    return;
+  }
   for (const k in W) { const b = W[k]; if (b && !b.isDestroyed() && b.webContents !== e.sender && (to === 'all' || to === k || (to === 'desks' && k.startsWith('desk')))) b.webContents.send('relay:' + ch, data); }
 });
-ipcMain.on('hit', (e, h) => { const b = BrowserWindow.fromWebContents(e.sender); if (b) { b._hit = h; hitLoop(); } });
+ipcMain.on('hit', (e, h) => { const b = BrowserWindow.fromWebContents(e.sender); if (b) { b._hit = h;if(b===W.deskTop)updateTopIdle();hitLoop(); } });
 ipcMain.handle('folder:pick', async (e, token, kind) => {
   const b = W.deskTop;
   if (!b || e.sender !== b.webContents || !token || b._hit.folder !== token || b._folderPicker || !['cover','files'].includes(kind)) return [];
@@ -684,7 +779,7 @@ ipcMain.handle('folder:pick', async (e, token, kind) => {
     if (result.canceled || b.isDestroyed() || b._hit.folder !== token) return [];
     return cover ? result.filePaths.map(p => pathToFileURL(p).href) : result.filePaths;
   } finally {
-    b._folderPicker = false;
+    b._folderPicker = false;updateTopIdle();
   }
 });
 ipcMain.on('media:cmd', (_e, c) => {
@@ -707,6 +802,7 @@ ipcMain.on('open', (_e, p) => {
   else shell.openPath(p);
 });
 ipcMain.on('url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
+const { collectIcons, exportState, onIdleSweep }=require('./icon-cache');
 const { fileIcon, iconEntry, refreshOrganizerIcons } = require('./file-icons');
 ipcMain.handle('icon', (_e, p, withSizes) => withSizes ? iconEntry(p) : fileIcon(p));
 ipcMain.handle('img:save', (_e, d) => {
@@ -724,7 +820,7 @@ ipcMain.on('win', (e, c) => {
 ipcMain.handle('cfg:export', async e => {
   const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { defaultPath: '星叙配置.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled) return false;
-  fs.writeFileSync(r.filePath, JSON.stringify(S, null, 2)); return true;
+  fs.writeFileSync(r.filePath, JSON.stringify(exportState(S), null, 2)); return true;
 });
 ipcMain.handle('cfg:import', async e => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
@@ -749,9 +845,9 @@ function sendFps(){
       b.webContents.send('fps',key==='cc'&&fps.page?fps.snapshot(true):(summary??=fps.snapshot()));
   }
 }
-ipcMain.on('fps:page',(e,active)=>{
+ipcMain.on('cc:page',(e,page)=>{
   if(e.sender!==W.cc?.webContents||!fps)return;
-  fpsPage=active===true;fps.page=fpsPage&&W.cc.isVisible()&&!W.cc.isMinimized();sendFps();
+  ccPage=page;syncMedia();fpsPage=page==='fps';fps.page=fpsPage&&W.cc.isVisible()&&!W.cc.isMinimized();sendFps();
 });
 ipcMain.handle('fps:action',(e,cmd,id)=>{
   if(e.sender!==W.cc?.webContents || !fps)return;
@@ -766,23 +862,19 @@ app.on('second-instance', () => openCC());
 app.whenReady().then(async () => {
   N = require('./native');
   S = loadState();
+  onIdleSweep(flushState);
   if (await refreshOrganizerIcons(S)) flushState();
-  fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk);
-  syncWallpaper();
-  setInterval(syncWallpaper, 10000);
-  W.desk = overlay('desk');
-  W.deskTop = overlay('deskTop');
-  W.bar = makeBar();
-  buildTray();
+  fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk,saveState);
+
+
   shortcuts();
-  startMedia();
-  syncTaskbar();
+
   applyState(null);
   if (!HIDDEN) openCC();
   setInterval(hitLoop, 33);
   setInterval(placeBar, 1000);
   setInterval(fullLoop, 1500);
-  setInterval(()=>{const hz=screenHz(deskDisplay());if(hz!==lastHz){lastHz=hz;broadcast('env',env());}},3000);
+  setInterval(()=>{const key=JSON.stringify(displayList());if(key!==lastDisplays){lastDisplays=key;broadcast('env',env());}},3000);
   setInterval(sysLoop, 1000);
   setInterval(() => weatherLoop(false), 5 * 60e3);
   setInterval(() => { if (W.desk && !W.desk.isDestroyed()) N.pinToDesktop(W.desk); }, 2000);

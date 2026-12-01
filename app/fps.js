@@ -24,8 +24,8 @@ function classify(p){
 }
 const blank=()=>({game:0,foreground:0});
 class FpsMonitor{
-  constructor(dir,state,notify,paused=()=>false){
-    this.state=state;this.notify=notify;this.paused=paused;this.history=new History(dir);
+  constructor(dir,state,notify,paused=()=>false,iconsChanged=()=>{}){
+    this.iconsChanged=iconsChanged;this.state=state;this.notify=notify;this.paused=paused;this.history=new History(dir,require('./icon-cache').migrateIcon);
     this.error=this.history.error||'';
     this.group='none';this.helper=null;this.pending=null;this.page=false;this.target=blank();
     this.live={};this.local=captures(m=>this.receive(m));
@@ -35,6 +35,7 @@ class FpsMonitor{
   get permission(){return this.helper?'helper':this.group;}
   stopGame(){
     if(this.round&&this.record){try{this.history.save(this.round);}catch(e){this.error='无法保存帧率记录 · '+e.message;}}
+    if(this.round)this.iconsChanged();
     this.roundLease?.close();this.roundLease=null;this.round=null;this.roundTarget=null;this.exitSeen=0;
   }
   lock(p){
@@ -60,7 +61,7 @@ class FpsMonitor{
       if(this.round?.pid!==m.pid){
         this.stopGame();this.round=new Round(this.game,Math.min(Date.now(),m.at));this.record=this.state().settings.fpsRecord!==false;
         this.roundTarget=this.game;this.roundLease=N.processLease(m.pid);
-        const r=this.round;fileIcon(this.game.path).then(icon=>r.icon=icon).catch(()=>{});
+        const r=this.round;fileIcon(this.game.path).then(icon=>{r.icon=icon;this.iconsChanged();}).catch(()=>{});
       }
       this.round.add(m);
     }
@@ -132,6 +133,7 @@ class FpsMonitor{
       })();
       try{await this.pending;}catch(e){this.error=e.message;}finally{this.pending=null;this.check();}
     }
+    if(cmd==='clear'||cmd==='delete')this.iconsChanged();
     if(!this.closing)this.notify();
   }
   async close(){

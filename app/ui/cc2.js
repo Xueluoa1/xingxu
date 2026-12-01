@@ -74,7 +74,8 @@ function appName(id){id=String(id||'');const k=Object.keys(APPS).find(k=>id.toLo
 function pageSettings(){const st=S.settings;
   return `<h2>设置</h2><h3>常规</h3>
   <div class="card">${set('','开机自启动','登录 Windows 后在后台启动',sw('settings.auto',st.auto))}
-    ${set('','默认天气城市','未单独指定城市的天气插件与挂件都使用这里；可从列表选择或输入中文 / 拼音',city('settings.city',st.city,'例如：深圳、Beijing'))}</div>
+    ${set('','默认天气城市','未单独指定城市的天气插件与挂件都使用这里；可从列表选择或输入中文 / 拼音',city('settings.city',st.city,'例如：深圳、Beijing'))}
+    ${wxSource()}</div>
   <h3>性能</h3><div class="card">${set('','全屏应用时暂停','游戏、视频全屏时隐藏置顶插件并停止刷新',sw('settings.fullpause',st.fullpause))}
     ${set('','玻璃磨砂效果','玻璃风格插件按壁纸绘制磨砂背景；关闭后为纯透明',sw('settings.frost',st.frost!==false))}
     ${set('','磨砂背景来源','用动态壁纸（Wallpaper Engine 等）时系统读到的是旧的静态壁纸，可在此指定一张图片作为磨砂背景',(st.frostImg?`<button class="btn sm" data-b="frostUp">更换图片</button><button class="btn sm" data-b="frostReset">改回系统壁纸</button>`:`<button class="btn sm" data-b="frostUp"><i class="i">&#xE898;</i>选择图片</button>`))}</div>

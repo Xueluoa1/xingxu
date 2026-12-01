@@ -4,7 +4,7 @@ function setP(path,v){const ks=path.split('.'),l=ks.pop();ks.reduce((o,k)=>o[k]?
 const curW=()=>S.widgets.find(x=>x.id===selW),curT=()=>S.tbw.find(x=>x.id===selT);
 function setDir(w,v){w.s.dir=v;if((v==='v'&&w.w>w.h)||(v==='h'&&w.h>w.w)){const t=w.w;w.w=Math.max(80,w.h);w.h=Math.max(70,t)}}
 function applyKey(k,v){
-  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose','fpsMode'].includes(f))w[f]=v;else w.s[f]=v}
+  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose','fpsMode','fpsDisp'].includes(f))w[f]=v;else w.s[f]=v}
   else if(k.startsWith('t.'))curT()[k.slice(2)]=v;
   else setP(k,v);
   save();

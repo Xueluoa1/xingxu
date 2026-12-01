@@ -16,6 +16,12 @@
 .fps-reading span{margin-left:8px;opacity:.72;font-size:12px}
 .fps-stats{display:grid;grid-template-columns:repeat(4,1fr);font-variant-numeric:tabular-nums;gap:8px}
 .fps-stats b{font-size:16px}
+.fps-legend{display:flex;gap:16px;font-size:12px;margin-top:12px}
+.fps-legend span::before{display:inline-block;content:"";width:18px;margin-right:5px;vertical-align:middle;border-top:2px solid var(--brand)}
+#cc{--fps-low:#f8b955}#cc.th-light{--fps-low:#965400}
+.fps-legend span+span::before{border-top:2px dashed var(--fps-low)}
+#fps-plot .fps-low{stroke:var(--fps-low);stroke-width:2;stroke-dasharray:5 3}
+#fps-stats{border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);padding-top:8px}
 #fps-plot{position:relative;margin-top:6px;color:var(--brand);cursor:crosshair}
 #fps-plot svg{width:100%;height:auto;display:block;overflow:visible}
 #fps-plot text{fill:currentColor;font:11px 'Segoe UI',sans-serif}

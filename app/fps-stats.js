@@ -31,7 +31,7 @@ class SlowFrames {
 function combine(a,b){
   const n=a.weight+b.weight;
   return {t:a.t,end:b.end,weight:n,fps:(a.fps*a.weight+b.fps*b.weight)/n,
-    ms:(a.ms*a.weight+b.ms*b.weight)/n,min:Math.min(a.min,b.min),max:Math.max(a.max,b.max)};
+    low:Math.min(a.low??a.min,b.low??b.min),ms:(a.ms*a.weight+b.ms*b.weight)/n,min:Math.min(a.min,b.min),max:Math.max(a.max,b.max)};
 }
 class Timeline {
   constructor(){this.points=[];this.step=1;}
@@ -50,13 +50,14 @@ class Round {
   constructor(target,start=Date.now()){
     this.id=randomUUID();this.pid=target.pid;this.name=path.win32.basename(target.path).replace(/\.exe$/i,'');
     this.start=start;this.icon='';this.frames=0;this.totalMs=0;this.min=Infinity;this.max=0;
-    this.timeline=new Timeline();this.tail=new SlowFrames();this.second=null;
+    this.timeline=new Timeline();this.recent=[];this.tail=new SlowFrames();this.second=null;
   }
   add(batch){
     const t=Math.max(0,Math.floor((batch.at-this.start)/1000));
     if(this.second && this.second.t!==t)this.flush();
-    const s=this.second ||= {t,n:0,ms:0,min:Infinity,max:0};
+    const s=this.second ||= {t,n:0,ms:0,min:Infinity,max:0,bins:new Map()};
     for(const [ns,n] of batch.bins){
+      s.bins.set(ns,(s.bins.get(ns)||0)+n);
       this.tail.add(ns,n);const ms=ns*n/1e6;
       this.frames+=n;this.totalMs+=ms;s.n+=n;s.ms+=ms;
       s.min=Math.min(s.min,1e9/ns);s.max=Math.max(s.max,1e9/ns);
@@ -67,7 +68,13 @@ class Round {
     const fps=s.n*1000/s.ms;
     if(fps<this.min){this.min=fps;this.minT=s.t;}
     if(fps>this.max){this.max=fps;this.maxT=s.t;}
-    this.timeline.add({t:s.t,end:s.t+1,fps,ms:s.ms/s.n,min:s.min,max:s.max,weight:1});
+    this.recent=this.recent.filter(p=>p.t>s.t-3);
+    this.recent.push(s);
+    const sampleCount=this.recent.reduce((n,p)=>n+p.n,0);
+    const seconds=sampleCount>=100?this.recent:[s],tail=new SlowFrames();
+    for(const part of seconds)for(const [ns,n] of part.bins)tail.add(ns,n);
+    const low=tail.low(sampleCount>=100?sampleCount:s.n);
+    this.timeline.add({low,t:s.t,end:s.t+1,fps,ms:s.ms/s.n,min:s.min,max:s.max,weight:1});
     this.second=null;
   }
   snapshot(now=Date.now(),points=true){
@@ -78,7 +85,7 @@ class Round {
   }
 }
 class History {
-  constructor(dir){this.dir=dir;this.rows=[];try{fs.mkdirSync(dir,{recursive:true});this.load();}catch(e){this.error=e.message;}}
+  constructor(dir,migrateIcon){this.migrateIcon=migrateIcon;this.dir=dir;this.rows=[];try{fs.mkdirSync(dir,{recursive:true});this.load();}catch(e){this.error=e.message;}}
   assertDirectory(){if(fs.lstatSync(this.dir).isSymbolicLink())throw Error('帧率记录目录不能是链接');}
   load(){
     this.assertDirectory();
@@ -89,12 +96,16 @@ class History {
       if(entry.isFile() && /^[a-f\d-]{36}\.json$/.test(entry.name)){
         try{
           const r=JSON.parse(fs.readFileSync(file,'utf8'));
-          if(r.id+'.json'===entry.name && Number.isFinite(r.end) && r.active>=10 && Array.isArray(r.points)&&r.points.length<=1800){rows.push(r);continue;}
+          if(r.id+'.json'===entry.name && Number.isFinite(r.end) && r.active>=10 && Array.isArray(r.points)&&r.points.length<=1800){for(const p of r.points)p.low??=p.min;rows.push(r);continue;}
         }catch{}
       }
       fs.unlinkSync(file);
     }
     rows.sort((a,b)=>b.end-a.end);this.rows=rows.slice(0,5);
+    if(this.migrateIcon)for(const row of this.rows){
+      const url=this.migrateIcon(row.icon);
+      if(url!==row.icon){const file=path.join(this.dir,row.id+'.json');row.icon=url;const tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(row),{flag:'wx'});fs.renameSync(tmp,file);}
+    }
     for(const r of rows.slice(5))fs.unlinkSync(path.join(this.dir,r.id+'.json'));
   }
   save(round){

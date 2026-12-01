@@ -37,8 +37,8 @@ function update(){
   q('[data-k=cpu]').forEach(e=>setT(e,Math.round(LIVE.sys.cpu)+'%'));
   q('[data-k=mem]').forEach(e=>setT(e,Math.round(LIVE.sys.mem)+'%'));
   q('.tw[data-t=weather]').forEach(el=>{const w=wxFor(S.tbw.find(o=>o.id===el.dataset.id));
-    if(!w||w.temp==null)return;const c=wx(w.code),s=k=>el.querySelector(`[data-k=${k}]`);
-    setT(s('twwxe'),c.e);setT(s('twwx'),`${Math.round(w.temp)}° ${c.t}`);setT(s('twcity'),w.city)});
+    const s=k=>el.querySelector(`[data-k=${k}]`);if(!w||w.temp==null){setT(s('twwxe'),'');setT(s('twwx'),'—');setT(s('twcity'),w?.err||'');return;}const c=wx(w.code);
+    setT(s('twwxe'),c.e);setT(s('twwx'),`${Math.round(w.temp)}° ${w.text||c.t}`);setT(s('twcity'),w.city)});
   const m=LIVE.media;
   q('[data-k=title]').forEach(e=>setT(e,m?m.title:'未在播放'));
   q('[data-k=artist]').forEach(e=>setT(e,m?(m.artist||''):''));

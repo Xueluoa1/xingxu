@@ -4,6 +4,7 @@ const { app, nativeImage, shell } = require('electron');
 const koffi = require('koffi');
 const user = koffi.load('user32.dll'), gdi = koffi.load('gdi32.dll');
 const shell32 = koffi.load('shell32.dll'), controls = koffi.load('comctl32.dll');
+const {storePng,iconItems,migrateEntries,cached}=require('./icon-cache');
 const ICON_VERSION = 3;
 const ICON_SIZE = 128;
 const extract = user.func('uint32 __stdcall PrivateExtractIconsW(str16, int, int, int, _Out_ void **, void *, uint32, uint32)');
@@ -94,12 +95,8 @@ function systemIcon(file) {
   const jumbo = listIcon(index, 4 /* SHIL_JUMBO */);
   const extra = listIcon(index, 2 /* SHIL_EXTRALARGE */);
   if (jumbo && jumbo.extent > 128) {
-    const entry = iconData(jumbo.image.resize({width:ICON_SIZE, quality:'best'}));
-    // 文档的横线、轮廓等细节在 Shell 小尺寸原画上通常会加粗。
-    if (extra && extra.image.getSize().width >= 48) {
-      entry.icon48 = extra.image.resize({width:48, quality:'best'}).toDataURL();
-    }
-    return entry;
+    // 保留 Shell 专为小尺寸设计的文档笔画。
+    return iconData(jumbo.image.resize({width:ICON_SIZE, quality:'best'}), extra?.image);
   }
   // 某些老图标只占 Jumbo 左上角。优先使用 Shell 实际提供的 ExtraLarge 帧。
   if (extra) return iconData(extra.image);
@@ -108,8 +105,11 @@ function systemIcon(file) {
   return iconData(jumbo.image.crop({x:0,y:0,width:edge,height:edge}));
 }
 
-function iconData(image) {
-  return {icon:image.toDataURL(), iconVersion:ICON_VERSION};
+function iconData(image, small = image) {
+  const icon = storePng(image.toPNG());
+  const icon48 = small === image && image.getSize().width <= 48 ? icon :
+    storePng((small.getSize().width > 48 ? small.resize({width:48, quality:'best'}) : small).toPNG());
+  return {icon, icon48, iconVersion:ICON_VERSION};
 }
 
 async function iconEntry(file, keepCached = false) {
@@ -137,26 +137,25 @@ async function iconEntry(file, keepCached = false) {
   } catch (_) {}
   try {
     const image = await app.getFileIcon(target, {size:'large'});
-    return {icon:image.isEmpty() ? '' : image.toDataURL()};
+    if (image.isEmpty()) return {icon:''};
+    const icon = storePng(image.toPNG());
+    return {icon, icon48:icon};
   } catch (_) { return {icon:''}; }
 }
 async function fileIcon(file) { return (await iconEntry(file)).icon; }
 
 async function refreshOrganizerIcons(state) {
-  let changed = false;
+  let changed = migrateEntries(state);
   const byPath = new Map();
-  for (const box of state.widgets) {
-    if (!['folder','organizer','launch'].includes(box.type)) continue;
-    for (const item of box.items || []) {
-      if (!item || typeof item.p !== 'string' || !item.p || (item.icon && item.iconVersion >= ICON_VERSION)) continue;
-      const key = path.win32.normalize(item.p).toLowerCase();
-      if (!byPath.has(key)) byPath.set(key, fs.existsSync(item.p) ? await iconEntry(item.p, true) : null);
-      const entry = byPath.get(key);
-      if (entry?.icon && (entry.iconVersion || !item.icon)) {
-        delete item.icon48;
-        Object.assign(item, entry);
-        changed = true;
-      }
+  for (const item of iconItems(state)) {
+    if (!item || typeof item.p !== 'string' || !item.p || (cached(item.icon) && (!item.icon48||cached(item.icon48)) && item.iconVersion >= ICON_VERSION)) continue;
+    const key = path.win32.normalize(item.p).toLowerCase();
+    if (!byPath.has(key)) byPath.set(key, fs.existsSync(item.p) ? await iconEntry(item.p, true) : null);
+    const entry = byPath.get(key);
+    if (entry?.icon && (entry.iconVersion || !cached(item.icon))) {
+      delete item.icon48;
+      Object.assign(item, entry);
+      changed = true;
     }
   }
   return changed;

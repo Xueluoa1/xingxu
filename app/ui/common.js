@@ -67,23 +67,29 @@ const save=()=>X.setState(S);
 function toast(ic,msg){const t=$('#toast');if(!t)return;const d=document.createElement('div');d.innerHTML=`<i class="i" style="color:#b9b2ff;font-size:15px">${ic}</i><span>${msg}</span>`;t.appendChild(d);setTimeout(()=>{d.style.transition='opacity .3s';d.style.opacity=0;setTimeout(()=>d.remove(),300)},2600)}
 
 /* ---- 实时数据：媒体、歌词、系统、天气 ---- */
-const LIVE={media:ENV.media||null,lyr:{lrc:'',src:'',total:0,searching:false},lines:[],sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
+const LIVE={media:ENV.media||null,lyr:ENV.lyrics||{lrc:'',src:'',total:0,searching:false},lines:parseLrc(ENV.lyrics?.lrc),sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
 // 天气按城市分开：插件可单独指定城市，留空则跟随设置里的默认城市
 const cityOf=w=>((w&&w.city)||S.settings.city||'').trim();
 const wxFor=w=>LIVE.wx[cityOf(w)]||null;
 const CITIES=['北京','上海','广州','深圳','杭州','南京','苏州','成都','重庆','武汉','西安','长沙','天津','郑州','青岛','厦门','福州','合肥','济南','沈阳','大连','哈尔滨','长春','石家庄','太原','南昌','昆明','贵阳','南宁','海口','三亚','兰州','西宁','银川','呼和浩特','乌鲁木齐','拉萨','宁波','无锡','佛山','东莞','珠海','香港','澳门','台北','东京','首尔','新加坡','伦敦','纽约'];
+function fpsDisplay(key){
+  const list=ENV.displays||[],id=!key||key==='follow'?ENV.deskDisp:key;
+  return list.find(d=>d.id===id)||list.find(d=>d.primary)||{hz:ENV.hz||60};
+}
 function mediaPos(){const m=LIVE.media;if(!m)return 0;let p=m.pos||0;if(m.playing)p+=(Date.now()-m.at)/1000;return m.dur>0?Math.min(p,m.dur):p}
 function curLyricIndex(){const t=mediaPos()+(S.ly.offset||0);let i=-1;for(let k=0;k<LIVE.lines.length;k++)if(LIVE.lines[k].t<=t)i=k;return i}
 X.onMedia(m=>{LIVE.media=m;window.onLive&&onLive('media')});
 X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc);window.onLive&&onLive('lyrics')});
 X.onSys(s=>{LIVE.sys=s;window.onLive&&onLive('sys')});
-X.onWeather(w=>{LIVE.wx[w.q]=w;window.onLive&&onLive('weather')});
+X.onWeather(w=>{if(w)LIVE.wx[w.q]=w;else LIVE.wx=Object.create(null);window.onLive&&onLive('weather')});
 X.onFps(f=>{LIVE.fps=f;window.onLive?.('fps')});
 X.onPause(p=>{LIVE.paused=p;window.onLive&&onLive('pause')});
 X.onEnv(e=>{ENV=e;window.onLive&&onLive('env')});
 
 // WMO 天气代码 → 图标与文字
 function wx(code){
+  if(code==null)return {e:'—',t:'暂无现象'};
+  if(code===100)return {e:'🌪',t:'沙尘'};if(code===101)return {e:'🌫',t:'霾'};if(code===68)return {e:'🌨',t:'雨夹雪'};
   const T=[[0,'☀','晴'],[1,'🌤','晴间多云'],[2,'⛅','多云'],[3,'☁','阴'],[45,'🌫','雾'],[48,'🌫','雾凇'],[51,'🌦','小毛毛雨'],[53,'🌦','毛毛雨'],[55,'🌧','大毛毛雨'],
     [61,'🌧','小雨'],[63,'🌧','中雨'],[65,'🌧','大雨'],[66,'🌧','冻雨'],[67,'🌧','冻雨'],[71,'🌨','小雪'],[73,'🌨','中雪'],[75,'❄','大雪'],[77,'🌨','雪粒'],
     [80,'🌦','阵雨'],[81,'🌧','强阵雨'],[82,'⛈','暴雨'],[85,'🌨','阵雪'],[86,'❄','强阵雪'],[95,'⛈','雷阵雨'],[96,'⛈','雷阵雨伴冰雹'],[99,'⛈','强雷阵雨']];
