@@ -13,12 +13,36 @@ function applyKey(k,v){
   save();
 }
 const P=$('#page');
+let previewTimer,pendingPreview;
+function flushPreview(){clearTimeout(previewTimer);previewTimer=null;if(pendingPreview){const [key,v]=pendingPreview;pendingPreview=null;applyKey(key,v);}}
+function preview(k,v){if(pendingPreview&&pendingPreview[0]!==k)flushPreview();pendingPreview=[k,v];previewTimer??=setTimeout(flushPreview,48);}
+document.addEventListener('pointerdown',flushPreview,true);window.addEventListener('pagehide',flushPreview);
+function cityName(t){return t.value.trim()||(t.dataset.txt==='settings.city'?'':S.settings.city||'');}
+function paintCity(t,w){
+  const el=t.closest('.set')?.querySelector('.city-status');if(!el)return;
+  const name=cityName(t);if(w?.q!==name)w=LIVE.wx[name];
+  el.textContent=!name?'请选择城市':w?.err?'⚠ '+w.err:w?.temp!=null?'✓ '+(w.city||name)+' · '+Math.round(w.temp)+'° '+(w.text||wx(w.code).t):'正在获取…';el.title=el.textContent;
+}
+function paintCities(){P.querySelectorAll('[data-city]').forEach(t=>paintCity(t));}
+async function refreshCity(t){
+  const name=cityName(t);if(!name)return;const el=t.closest('.set').querySelector('.city-status');el.textContent='正在获取…';
+  const w=await X.weatherRefresh(name);if(t.isConnected&&name===cityName(t))paintCity(t,w);
+}
+function emptyPosition(w){
+  const {width,height}=ENV.wa,right=Math.max(0,width-w.w),bottom=Math.max(0,height-w.h);
+  const visible=S.widgets.filter(o=>o.vis),xs=new Set([Math.min(12,right),0,right]),ys=new Set([Math.min(12,bottom),0,bottom]);
+  for(const o of visible){xs.add(clamp(o.x+o.w+12,0,right));xs.add(clamp(o.x-w.w-12,0,right));ys.add(clamp(o.y+o.h+12,0,bottom));ys.add(clamp(o.y-w.h-12,0,bottom));}
+  let best=Infinity,pos={x:0,y:0};for(const y of ys)for(const x of xs){
+    const area=visible.reduce((sum,o)=>sum+Math.max(0,Math.min(x+w.w,o.x+o.w)-Math.max(x,o.x))*Math.max(0,Math.min(y+w.h,o.y+o.h)-Math.max(y,o.y)),0);
+    if(area<best){best=area;pos={x,y};if(!area)return pos;}
+  }return pos;
+}
 P.addEventListener('input',ev=>{const t=ev.target;
-  if(t.dataset.rg){const v=+t.value;P.querySelector(`[data-rv="${t.dataset.rg}"]`).textContent=v+(t.nextElementSibling.textContent.replace(/[-\d.]/g,''));applyKey(t.dataset.rg,v)}
-  if(t.dataset.col)applyKey(t.dataset.col,t.value);
+  if(t.dataset.rg){const v=+t.value;P.querySelector(`[data-rv="${t.dataset.rg}"]`).textContent=v+(t.nextElementSibling.textContent.replace(/[-\d.]/g,''));preview(t.dataset.rg,v)}
+  if(t.dataset.col)preview(t.dataset.col,t.value);
   if(t.dataset.city&&!ev.isComposing)citySug(t);
 });
-P.addEventListener('change',ev=>{const t=ev.target;
+P.addEventListener('change',ev=>{flushPreview();const t=ev.target;
   if(t.dataset.wh){const w=curW(),v=+t.value;if(v){w[t.dataset.wh]=clamp(Math.round(v),t.dataset.wh==='w'?80:70,t.dataset.wh==='w'?ENV.wa.width:ENV.wa.height);save()}t.value=Math.round(w[t.dataset.wh]);return}
   if(t.dataset.sel)applyKey(t.dataset.sel,t.value);
   if(t.dataset.lnk){setLink(curW(),t.value);return}
@@ -31,7 +55,7 @@ P.addEventListener('keydown',ev=>{const t=ev.target;
     if(ev.key==='Escape'){l.innerHTML='';return}}
   if(ev.key==='Enter'&&t.dataset.txt)t.blur()});
 // 城市候选：页面内渲染，避免原生下拉弹层
-function citySug(t){const v=t.value.trim(),l=t.nextElementSibling;
+function citySug(t){paintCity(t);clearTimeout(t._wxTimer);t._wxTimer=setTimeout(()=>{if(t.isConnected&&cityName(t)&&!LIVE.wx[cityName(t)])refreshCity(t);},650);const v=t.value.trim(),l=t.nextElementSibling;
   const hit=v?CITIES.filter(c=>c.includes(v)).sort((a,b)=>b.startsWith(v)-a.startsWith(v)).slice(0,8):CITIES.slice(0,8);
   l.innerHTML=hit.length&&!(hit.length===1&&hit[0]===v)?hit.map(c=>`<b>${c}</b>`).join(''):''}
 function cityPick(t,c){t.value=c;t.nextElementSibling.innerHTML='';t._picked=c;applyKey(t.dataset.txt,c);toast(IC.check,'已保存');t.blur()}
@@ -41,6 +65,7 @@ P.addEventListener('focusout',ev=>{if(ev.target.dataset.city)ev.target.nextEleme
 P.addEventListener('mousedown',ev=>{const b=ev.target.closest('.csug b');if(!b)return;ev.preventDefault();cityPick(b.parentElement.previousElementSibling,b.textContent)});
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
+  if(x=q('[data-city-refresh]')){refreshCity(x.closest('.set').querySelector('[data-city]'));return;}
   if(x=q('[data-island]')){await islandSettingAction(x.dataset.island);return;}
   if(x=q('[data-imode]')){
     const k=x.dataset.imode,old=S.island.contents;
@@ -55,13 +80,15 @@ P.addEventListener('click',async ev=>{
   if(x=q('[data-tbs]')){const st=x.dataset.tbs;S.tb.style=st;Object.assign(S.tb,TB_PRESET[st]);S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-pal]')){S.tb.c1=x.dataset.pal;S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-add]')){const t=x.dataset.add,d=WTYPES[t];
-    const w={id:uid(),type:t,x:Math.round(ENV.wa.width/2-d.w/2+Math.random()*80),y:Math.round(ENV.wa.height/2-d.h/2+Math.random()*60),w:d.w,h:d.h,vis:true,top:false,lock:false,s:newStyle()};
+    const w={id:uid(),type:t,w:d.w,h:d.h,vis:true,top:false,lock:false,s:newStyle()};
+    Object.assign(w,emptyPosition(w));
     if(t==='folder'){w.s.fit='cover';w.s.imgDim=32}
     if(t==='launch'||t==='organizer'||t==='folder')w.items=[];S.widgets.push(w);selW=w.id;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';save();renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
   if(x=q('[data-wt]')){const w=S.widgets.find(o=>o.id===x.closest('[data-pick]').dataset.pick),a=x.dataset.wt;
-    if(a==='vis')w.vis=!w.vis;if(a==='top')w.top=!w.top;if(a==='lock')w.lock=!w.lock;if(a==='del'){S.widgets=S.widgets.filter(o=>o!==w);if(selW===w.id)selW=null}
+    if(a==='locate'){selW=w.id;X.send('desks','locate',w.id);renderPage();return;}
+    if(a==='vis')w.vis=!w.vis;if(a==='top')w.top=!w.top;if(a==='lock')w.lock=!w.lock;if(a==='del'){if(selW===w.id)selW=null;await removeWithUndo('widget',{id:w.id},'已移除桌面插件');return;}
     save();renderPage();return}
-  if(x=q('[data-pick]')){selW=x.dataset.pick;renderPage();return}
+  if(x=q('[data-pick]')){selW=x.dataset.pick;X.send('desks','locate',selW);renderPage();return}
   if(x=q('[data-nic]')){curT().ic=x.dataset.nic;save();renderPage();return}
   if(x=q('[data-tadd]')){const t=x.dataset.tadd;const w={id:uid(),type:t,zone:'right',width:t==='lyric'?240:0,form:t==='lyric'?'lyric':'icon-text',tc:'',bo:0,font:'Microsoft YaHei UI'};S.tbw.push(w);selT=w.id;S.on.tbw=true;save();renderPage();return}
   if(x=q('[data-tdel]')){ev.stopPropagation();S.tbw=S.tbw.filter(o=>o.id!==x.dataset.tdel);if(selT===x.dataset.tdel)selT=null;save();renderPage();return}
@@ -70,7 +97,7 @@ P.addEventListener('click',async ev=>{
   if(x=q('[data-url]')){X.openUrl(x.dataset.url);return}
   if(x=q('[data-m]')){if(!LIVE.media){toast(IC.warn,'没有正在播放的音乐');return}X.media(x.dataset.m);return}
   if(x=q('[data-b]')){const b=x.dataset.b,w=curW();
-    if(b==='applyAll'){S.widgets.forEach(o=>o.s.preset=null);S.tb.style=TB_STYLE(S.preset);Object.assign(S.tb,TB_PRESET[S.tb.style]);S.on.tb=true;applyTheme();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、任务栏与控制中心`)}
+    if(b==='applyAll'){applyKey('island.preset',null);S.widgets.forEach(o=>o.s.preset=null);S.tb.style=TB_STYLE(S.preset);Object.assign(S.tb,TB_PRESET[S.tb.style]);S.on.tb=true;applyTheme();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、任务栏与控制中心`)}
     if(b==='syncAll'){const s=w.s;S.widgets.forEach(o=>o.s={...s,img:o.s.img,iw:o.s.iw,ih:o.s.ih,crop:o.s.crop,fit:o.s.fit,imgDim:o.s.imgDim,dir:o.s.dir});toast(IC.check,'样式已同步到全部插件')}
     if(b==='lockAll'){S.settings.lockAll=!S.settings.lockAll;toast(IC.check,S.settings.lockAll?'已锁定全部插件':'已解除全部锁定')}
     if(b==='wReset')Object.assign(w.s,newStyle());
@@ -94,21 +121,25 @@ P.addEventListener('click',async ev=>{
     if(b==='bindLrc'){if(!LIVE.media){toast(IC.warn,'请先播放歌曲，再为它绑定歌词');return}$('#lrcFile').click();return}
     if(b==='export'){if(await X.exportCfg())toast(IC.check,'配置已导出');return}
     if(b==='import'){const r=await X.importCfg();if(r){S=X.getState();applyTheme();renderPage();toast(IC.check,'配置已导入')}else if(r===false)toast(IC.warn,'配置文件无效');return}
-    if(b==='reset'){if(confirm('恢复全部默认设置？桌面插件、任务栏挂件与待办都会重置。')){await X.resetCfg();S=X.getState();selW=selT=null;applyTheme();renderPage();toast(IC.check,'已恢复默认')}return}
+    if(b==='reset'){if(!x._confirm||Date.now()>x._confirm){x._confirm=Date.now()+4000;x.textContent='确认恢复全部默认？';setTimeout(()=>{if(x.isConnected&&Date.now()>=x._confirm)x.textContent='恢复默认';},4001);return;}
+      {await X.resetCfg();S=X.getState();selW=selT=null;applyTheme();renderPage();toast(IC.check,'已恢复默认')}return}
     if(b==='quit'){X.quit();return}
     save();renderPage();return}
 });
 function openCrop(w){if(!w||!w.s.img)return;X.send('deskTop','crop',w.id)}
 // 位置与顺序：拖放
 let dragT=null;
+function clearInsert(){P.querySelectorAll('.insert-before,.insert-after').forEach(el=>el.classList.remove('insert-before','insert-after'));}
+P.addEventListener('dragleave',e=>{if(!e.relatedTarget?.closest?.('.zone'))clearInsert();});
 P.addEventListener('dragstart',ev=>{const z=ev.target.closest('[data-tid]');if(z){dragT=z.dataset.tid;ev.dataTransfer.effectAllowed='move'}});
-P.addEventListener('dragover',ev=>{const z=ev.target.closest('.zone');if(!z||!dragT)return;ev.preventDefault();P.querySelectorAll('.zone').forEach(o=>o.classList.toggle('over',o===z))});
+P.addEventListener('dragover',ev=>{const z=ev.target.closest('.zone');if(!z||!dragT)return;ev.preventDefault();const tile=ev.target.closest('[data-tid]');clearInsert();if(tile&&tile.dataset.tid!==dragT){const r=tile.getBoundingClientRect();tile.classList.add(ev.clientY<r.top+r.height/2?'insert-before':'insert-after');}P.querySelectorAll('.zone').forEach(o=>o.classList.toggle('over',o===z))});
 P.addEventListener('drop',ev=>{const z=ev.target.closest('.zone');if(!z||!dragT)return;ev.preventDefault();
+  if(ev.target.closest('[data-tid]')?.dataset.tid===dragT){clearInsert();return;}
   const w=S.tbw.find(o=>o.id===dragT);S.tbw=S.tbw.filter(o=>o!==w);w.zone=z.dataset.zone;
-  const before=ev.target.closest('[data-tid]');if(before&&before.dataset.tid!==w.id)S.tbw.splice(S.tbw.findIndex(o=>o.id===before.dataset.tid),0,w);
+  const before=ev.target.closest('[data-tid]');if(before&&before.dataset.tid!==w.id)S.tbw.splice(S.tbw.findIndex(o=>o.id===before.dataset.tid)+Number(before.classList.contains('insert-after')),0,w);
   else{const idx=S.tbw.map(o=>o.zone).lastIndexOf(w.zone);S.tbw.splice(idx+1,0,w)}
   dragT=null;save();renderPage()});
-P.addEventListener('dragend',()=>{dragT=null;P.querySelectorAll('.zone').forEach(o=>o.classList.remove('over'))});
+P.addEventListener('dragend',()=>{clearInsert();dragT=null;P.querySelectorAll('.zone').forEach(o=>o.classList.remove('over'))});
 // 文件：歌词与图片
 $('#lrcFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const t=await f.text();
   if(!parseLrc(t).length){toast(IC.warn,'未识别到有效的 LRC 时间轴');return}
@@ -143,6 +174,7 @@ setInterval(liveTick,250);
 function rerender(){const st=P.scrollTop;const a=document.activeElement;if(a&&P.contains(a)&&a.matches('input,select'))return;renderPage();P.scrollTop=st}
 let mKey='';
 window.onLive=k=>{
+  if(k==='weather')paintCities();
   if(k==='fps'||k==='env')updateFpsPage();
   if(k==='media'){const m=LIVE.media,nk=m?m.title+'|'+m.artist+'|'+m.playing+'|'+m.thumbUrl:'';if(nk!==mKey){mKey=nk;if(page==='home'||page==='music')rerender()}}
   if(k==='lyrics'&&page==='music')rerender();

@@ -46,7 +46,7 @@ function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
   return `<h2>音乐歌词</h2>
   <div class="card np">${cover(m,m&&m.playing?'spin':'')}
     <div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):''}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div>
-    <div class="row"><div class="prog" style="flex:1"><i id="ccProg"></i></div><span class="muted" id="ccPt" style="font-size:11.5px"></span></div></div>
+    <div class="row"><div class="prog" data-seek style="flex:1"><i id="ccProg"></i></div><span class="muted" id="ccPt" style="font-size:11.5px"></span></div></div>
     <div class="ctl" style="font-size:18px;gap:18px;margin-left:10px"><i class="i" data-m="prev">${IC.prev}</i><i class="i" data-m="play">${m&&m.playing?IC.pause:IC.play}</i><i class="i" data-m="next">${IC.next}</i></div></div>
   <h3>歌词与播放信息来源 <span class="muted" style="font-weight:400">— 按顺序自动降级</span></h3>
   <div class="card"><ul class="src">
@@ -80,7 +80,7 @@ function pageSettings(){const st=S.settings;
   <h3>性能</h3><div class="card">${set('','全屏应用时暂停','游戏、视频全屏时隐藏置顶插件并停止刷新',sw('settings.fullpause',st.fullpause))}
     ${set('','玻璃磨砂效果','玻璃风格插件按壁纸绘制磨砂背景；关闭后为纯透明',sw('settings.frost',st.frost!==false))}
     ${set('','磨砂背景来源','用动态壁纸（Wallpaper Engine 等）时系统读到的是旧的静态壁纸，可在此指定一张图片作为磨砂背景',(st.frostImg?`<button class="btn sm" data-b="frostUp">更换图片</button><button class="btn sm" data-b="frostReset">改回系统壁纸</button>`:`<button class="btn sm" data-b="frostUp"><i class="i">&#xE898;</i>选择图片</button>`))}</div>
-  <h3>快捷键</h3><div class="card">
+  <h3>快捷键</h3><div class="card">${set('','显示 / 隐藏灵动岛','','<span class="kbd">Alt + Shift + I</span>')}
     ${set('','显示 / 隐藏全部插件','','<span class="kbd">Alt + Shift + D</span>')}
     ${set('','开关任务栏美化','','<span class="kbd">Alt + Shift + T</span>')}
     ${set('','锁定 / 解锁桌面歌词','','<span class="kbd">Alt + Shift + L</span>')}</div>
@@ -92,5 +92,5 @@ function pageSettings(){const st=S.settings;
 function renderPage(){
   const P=$('#page');
   P.innerHTML={home:pageHome,island:pageIsland,widgets:pageWidgets,taskbar:pageTaskbar,tbw:pageTbw,music:pageMusic,fps:pageFps,settings:pageSettings}[page]();
-  liveTick();updateFpsPage();
+  liveTick();updateFpsPage();paintCities();
 }

@@ -7,10 +7,11 @@ L.addEventListener('pointerdown',ev=>{
   const e=ev.target.closest('.wg');if(!e||ev.button!==0)return;
   hideCtx();const w=findW(e.dataset.id);selectW(w.id);
   const locked=w.lock||S.settings.lockAll;
-  if((locked&&w.type!=='folder')||ev.target.closest('input,[data-a]'))return;
+  if(ev.target.closest('input,button,[data-a],[data-seek]'))return;
+  const lyric=ev.target.closest('[data-line]');
   const pos=visiblePosition(w);
-  drag={pointerId:ev.pointerId,locked,w:{...w,...pos},e,rs:ev.target.classList.contains('rs'),sx:ev.clientX,sy:ev.clientY,ox:pos.x,oy:pos.y,ow:w.w,oh:w.h,moved:false};
-  e.classList.add('drag');try{e.setPointerCapture(ev.pointerId)}catch(_){}reportHit();
+  drag={lyric:!!lyric,pointerId:ev.pointerId,locked,w:{...w,...pos},e,rs:ev.target.classList.contains('rs'),sx:ev.clientX,sy:ev.clientY,ox:pos.x,oy:pos.y,ow:w.w,oh:w.h,moved:false};
+  e.classList.add('drag');if(!lyric)try{e.setPointerCapture(ev.pointerId)}catch(_){}reportHit();
 });
 // 吸附规则：屏幕四边与中线；附近插件的同侧边缘 / 中线（对齐）与 12px 间距（并排）。
 // 多个候选时取最近的一个；只和横向或纵向上挨着的插件吸附。按住 Alt 不吸附；按住 Shift 只沿横向或纵向移动
@@ -51,8 +52,14 @@ function snapAxis(w,x,y,horiz,edges){
 addEventListener('pointermove',ev=>{
   if(!drag||ev.pointerId!==drag.pointerId)return;const{w,e}=drag;let dx=ev.clientX-drag.sx,dy=ev.clientY-drag.sy;
   const distance=w.type==='folder'?Math.hypot(dx,dy):Math.abs(dx)+Math.abs(dy);
-  if(!drag.moved&&distance<3)return;drag.moved=true;
-  if(drag.locked)return;
+  if(!drag.moved&&distance<3)return;
+  if(!drag.moved&&drag.lyric)try{e.setPointerCapture(ev.pointerId);}catch{}
+  drag.moved=true;
+  if(drag.locked){
+    if(!drag.warned){drag.warned=true;e.animate([{translate:'0'},{translate:'-3px'},{translate:'3px'},{translate:'0'}],180);
+      if(Date.now()>(L._lockHint||0)){L._lockHint=Date.now()+1800;toast(IC.lock,S.settings.lockAll?'已锁定全部插件，可在控制中心解锁':'位置已锁定，右键插件可解锁');}}
+    return;
+  }
   const VW=innerWidth,VH=innerHeight,snap=!ev.altKey,gs=[];
   if(drag.rs){
     w.w=clamp(drag.ow+dx,80,VW);w.h=clamp(drag.oh+dy,70,VH);
@@ -122,11 +129,21 @@ async function addBoxPaths(id,paths){
 function openBoxItem(button){
   const box=findW(button.closest('.wg').dataset.id);
   const item=box?.items?.[Number(button.dataset.i)];
-  if(item)X.open(item.p);
+  if(item)fileAction(item.p);
 }
 L.addEventListener('dblclick',ev=>{
+  const line=ev.target.closest('[data-line]');
+  if(line&&['double','full'].includes(S.ly.mode)){seekMedia(LIVE.lines[+line.dataset.line]?.t);return;}
   const item=ev.target.closest('[data-a=boxItem]');
   if(item)openBoxItem(item);
+  const label=ev.target.closest('[data-a=todoText]');if(!label||label.querySelector('input'))return;
+  const i=+label.closest('li').dataset.i,t=S.todos[i];if(!t)return;
+  const field=document.createElement('input');field.value=t.t;field.maxLength=256;label.replaceChildren(field);field.focus();field.select();
+  let done=false;const finish=keep=>{if(done)return;done=true;
+    if(keep&&field.value.trim()&&S.todos[i]===t){t.t=field.value.trim();save();}
+    qa('.wg[data-t=todo]').forEach(renderTodos);
+  };
+  field.onblur=()=>finish(true);field.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Enter'||e.key==='Escape'){e.stopPropagation();finish(e.key==='Enter');}};
 });
 L.addEventListener('keydown',ev=>{
   if(ev.key==='Enter'&&!ev.repeat&&ev.target.matches('[data-a=boxItem]')){
@@ -137,17 +154,46 @@ L.addEventListener('keydown',ev=>{
 // 插件内操作
 L.addEventListener('click',ev=>{
   const a=ev.target.closest('[data-a]');if(!a)return;const act=a.dataset.a;
+  const owner=findW(a.closest('.wg').dataset.id);
+  if(act.startsWith('cal')){const month=calendarMonths.get(owner.id)||0;calendarMonths.set(owner.id,act==='calNow'?0:month+(act==='calNext'?1:-1));remount(owner);return;}
+  if(act==='clearDone'){removeWithUndo('completed',{},'已清理完成的待办');return;}
+  if(act==='retryWeather'){X.weatherRefresh(cityOf(owner));return;}
+  if(act==='net'){toast(WTYPES.sys.ic,esc(a.title));return;}
   if(act==='photoUp'){pickImage(findW(a.closest('.wg').dataset.id),'cover');return}
-  if(act==='tile'){const w=findW(a.closest('.wg').dataset.id),it=dockItems(w)[+a.dataset.i],d=it.k?SC[it.k]:it;X.open(d.p);return}
+  if(act==='tile'){const w=findW(a.closest('.wg').dataset.id),it=dockItems(w)[+a.dataset.i],d=it.k?SC[it.k]:it;fileAction(d.p);return}
   if(act==='play'||act==='next'||act==='prev'){if(!LIVE.media){toast(IC.warn,'没有正在播放的音乐');return}X.media(act);return}
   if(act==='ck'||act==='del'){const i=+a.closest('li').dataset.i;if(act==='ck')S.todos[i].d=!S.todos[i].d;else S.todos.splice(i,1);save();qa('.wg').forEach(e=>e.querySelector('[data-k=tl]')&&renderTodos(e))}
 });
-L.addEventListener('dblclick',ev=>{const e=ev.target.closest('.wg[data-t=photo]');if(!e||ev.target.closest('[data-a]'))return;const w=findW(e.dataset.id);if(w&&w.link){X.open(w.link.p);toast(IC.file,`正在打开「${esc(w.link.n)}」`)}});
+L.addEventListener('dblclick',ev=>{const e=ev.target.closest('.wg[data-t=photo]');if(!e||ev.target.closest('[data-a]'))return;const w=findW(e.dataset.id);if(w?.link)fileAction(w.link.p)});
 L.addEventListener('keydown',ev=>{
   if(ev.target.dataset.k==='tin'&&ev.key==='Enter'&&ev.target.value.trim()){S.todos.unshift({t:ev.target.value.trim(),d:false});ev.target.value='';save();qa('.wg').forEach(e=>e.querySelector('[data-k=tl]')&&renderTodos(e))}
 });
 
 /* Dock 拖放：从桌面 / 资源管理器拖入文件或快捷方式；Dock 内排序；跨 Dock 移动；拖出移除 */
+let boxOrder=null;
+function clearBoxOrder(){boxOrder=null;dndInside=false;qa('.insert-before,.insert-after').forEach(el=>el.classList.remove('insert-before','insert-after'));reportHit();}
+L.addEventListener('dragstart',ev=>{
+  const tile=ev.target.closest('.box-item');if(!tile)return;const box=findW(tile.closest('.wg').dataset.id);
+  boxOrder={id:box.id,path:box.items[+tile.dataset.i].p};dndInside=true;reportHit();
+  ev.dataTransfer.setData('text/plain','box-item');ev.dataTransfer.effectAllowed='move';
+});
+L.addEventListener('dragover',ev=>{
+  if(!boxOrder)return;
+  const tile=ev.target.closest('.box-item');qa('.insert-before,.insert-after').forEach(e=>e.classList.remove('insert-before','insert-after'));
+  if(!tile||tile.closest('.wg').dataset.id!==boxOrder.id)return;
+  ev.preventDefault();ev.stopPropagation();const r=tile.getBoundingClientRect();
+  tile.classList.add(ev.clientX<r.left+r.width/2?'insert-before':'insert-after');
+});
+L.addEventListener('drop',ev=>{
+  if(!boxOrder)return;ev.preventDefault();ev.stopPropagation();
+  const tile=ev.target.closest('.box-item'),box=findW(boxOrder.id);
+  if(tile&&tile.closest('.wg').dataset.id===box?.id){
+    const from=box.items.findIndex(i=>i.p===boxOrder.path),at=+tile.dataset.i+Number(tile.classList.contains('insert-after'));
+    if(from>=0){const [item]=box.items.splice(from,1);box.items.splice(at-(from<at?1:0),0,item);save();remount(box);}
+  }
+  clearBoxOrder();
+});
+L.addEventListener('dragend',()=>{if(boxOrder)clearBoxOrder();});
 let dndT=null;
 let folderDragTarget=null;
 const collapsedFolder='#layer .wg[data-t=folder]:not(.folder-source-hidden)';
@@ -183,12 +229,13 @@ document.addEventListener('dragenter',overFolder);
 window.addEventListener('pagehide',clearFolderDrag);
 L.addEventListener('dragstart',ev=>{
   const t=ev.target.closest('.tile[draggable]');if(!t)return;
-  dndT={wid:t.closest('.wg').dataset.id,i:+t.dataset.i};t.classList.add('dragging');dndInside=true;reportHit();
+  const wid=t.closest('.wg').dataset.id;dndT={wid,i:+t.dataset.i,path:findW(wid).items[+t.dataset.i].p};document.body.classList.add('dock-drag');t.classList.add('dragging');dndInside=true;reportHit();
   ev.dataTransfer.setData('text/plain','tile');ev.dataTransfer.effectAllowed='move'});
-L.addEventListener('dragend',()=>{dndT=null;dndInside=false;reportHit();qa('.dock.over').forEach(d=>d.classList.remove('over'));qa('.tile.dragging').forEach(t=>t.classList.remove('dragging'))});
+L.addEventListener('dragend',()=>{document.body.classList.remove('dock-drag','dock-remove');dndT=null;dndInside=false;reportHit();qa('.dock.over').forEach(d=>d.classList.remove('over'));qa('.tile.dragging').forEach(t=>t.classList.remove('dragging'))});
 document.addEventListener('dragover',ev=>{
   if(overFolder(ev))return;
   const dk=ev.target.closest&&ev.target.closest('[data-dock]'),files=[...ev.dataTransfer.types].includes('Files');
+  document.body.classList.toggle('dock-remove',!!dndT&&!dk);
   const box=ev.target.closest?.('#layer .wg[data-t=organizer]');
   if(box&&files&&!dndT){
     qa('.wg.over,.dock.over').forEach(el=>{if(el!==box)el.classList.remove('over')});
@@ -209,7 +256,8 @@ document.addEventListener('drop',async ev=>{
   clearFolderDrag();
   qa('.dock.over,.wg.over').forEach(d=>d.classList.remove('over'));
   const box=ev.target.closest?.(collapsedFolder)||ev.target.closest?.('#layer .wg[data-t=organizer]');
-  if(box){
+  document.body.classList.remove('dock-drag','dock-remove');
+  if(box&&!dndT){
     const files=dndT?[]:[...ev.dataTransfer.files];
     dndT=null;dndInside=false;reportHit(true);
     if(files.length)await addBoxFiles(box.dataset.id,files);
@@ -229,5 +277,5 @@ document.addEventListener('drop',async ev=>{
         w.items.splice(at++,0,{n:name,p,...await itemIcon(p)});n++}
       toast(IC.add,n?`已添加 ${n} 个快捷方式${skip?`，${skip} 个已存在或不是文件`:''}`:'这些项目已在 Dock 中，或不是文件（如「此电脑」请用系统功能入口插件）')}
     remount(w);save()}
-  else if(dndT){const src=findW(dndT.wid),[it]=src.items.splice(dndT.i,1);remount(src);save();toast(IC.del,`已从快捷启动移除「${esc(it.n)}」`);dndT=null}
+  else if(dndT){removeWithUndo('item',{id:dndT.wid,path:dndT.path},'已从快捷启动移除');dndT=null}
   dndInside=false;reportHit()});

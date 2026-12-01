@@ -12,6 +12,7 @@ function reportHit(immediate=false){
   cancelAnimationFrame(hitRaf);
   const publish=()=>{
   const r=[...L.querySelectorAll('.wg:not(.folder-source-hidden)')].filter(e=>e.getClientRects().length).map(e=>{const b=e.getBoundingClientRect();return[b.left-4,b.top-4,b.width+8,b.height+8]});
+  document.querySelectorAll('#toast button,#aliasBox:not([hidden])').forEach(el=>{const b=el.getBoundingClientRect();r.push([b.left,b.top,b.width,b.height]);});
   const c=$('#ctx');if(c.style.display==='block'){const b=c.getBoundingClientRect();r.push([b.left,b.top,b.width,b.height])}
   X.hit({rects:r,capture:!!(drag||cropOpen||menuOpen||dndInside||folderOpen),folder:folderOpen ? folderSession.token : null})};
   if(immediate)publish();else hitRaf=requestAnimationFrame(publish);
@@ -89,18 +90,19 @@ function dockHTML(w){
 function organizerHTML(w,head){
   const tiles=(w.items||[]).map((item,index)=>{
     const icon=item.icon?`<img src="${esc(item.icon)}" draggable="false" alt="">`:`<i class="i">${IC.file}</i>`;
-    return `<button type="button" class="box-item" data-a="boxItem" data-i="${index}" title="${esc(item.p)}">${icon}<span>${esc(item.n)}</span></button>`;
+    return `<button type="button" class="box-item" draggable="true" data-a="boxItem" data-i="${index}" title="${esc(item.p)}">${icon}<span>${esc(item.n)}</span></button>`;
   });
   const content=tiles.length?tiles.join(''):'<div class="box-empty">拖入文件、程序或快捷方式</div>';
   return `<div class="in box-inner">${head}<div class="box-grid" data-a="boxGrid" style="--box-count:${Math.max(1,tiles.length)}">${content}</div></div>`;
 }
 function remount(w){const e=L.querySelector(`.wg[data-id="${w.id}"]`);if(e){mountWidget(w,e);styleWidget(w,e);updateDynamic();reportHit()}}
 function setDir(w,v){w.s.dir=v;if((v==='v'&&w.w>w.h)||(v==='h'&&w.h>w.w)){const t=w.w;w.w=Math.max(80,w.h);w.h=Math.max(70,t)}remount(w);save()}
-function calHTML(){const now=new Date(),y=now.getFullYear(),m=now.getMonth(),f=new Date(y,m,1).getDay(),dn=new Date(y,m+1,0).getDate(),pd=new Date(y,m,0).getDate();
+const calendarMonths=new Map();
+function calHTML(w){const now=new Date(),month=calendarMonths.get(w.id)||0,shown=new Date(now.getFullYear(),now.getMonth()+month,1),y=shown.getFullYear(),m=shown.getMonth(),f=new Date(y,m,1).getDay(),dn=new Date(y,m+1,0).getDate(),pd=new Date(y,m,0).getDate();
   let c=[...WK].map(x=>`<span class="h">${x}</span>`).join('');
   for(let i=f-1;i>=0;i--)c+=`<span class="o">${pd-i}</span>`;
-  for(let i=1;i<=dn;i++){const wd=(f+i-1)%7;c+=`<span class="${i===now.getDate()?'t':(wd===0||wd===6)?'hol':''}">${i}</span>`}
-  return `<div class="in"><div class="ttl"><i class="i">${WTYPES.calendar.ic}</i>${y}年${m+1}月</div><div class="cal">${c}</div></div>`}
+  for(let i=1;i<=dn;i++){const wd=(f+i-1)%7;c+=`<span class="${!month&&i===now.getDate()?'t':(wd===0||wd===6)?'hol':''}">${i}</span>`}
+  return `<div class="in"><div class="ttl"><i class="i">${WTYPES.calendar.ic}</i>${y}年${m+1}月<span class="widget-tools"><button data-a="calPrev" title="上月">‹</button>${month?'<button data-a="calNow">今</button>':''}<button data-a="calNext" title="下月">›</button></span></div><div class="cal">${c}</div></div>`}
 function mountWidget(w,e){
   const t=WTYPES[w.type];let h='';
   const head=`<div class="ttl"><i class="i">${t.ic}</i>${t.n}</div>`;
@@ -108,17 +110,17 @@ function mountWidget(w,e){
     case 'clock':h=`<div class="in" style="justify-content:center"><div class="big hl" data-k="time"></div><div class="sub" data-k="date" style="margin-top:6px"></div></div>`;break;
     case 'weather':h=`<div class="in">${head}<div class="row"><span style="font-size:2.6em" data-k="wxe">⛅</span><div><div class="big hl" style="font-size:2.4em" data-k="wxt">--°</div></div><div class="sp"></div><div style="text-align:right" class="sub" data-k="wxd">正在获取天气…</div></div>
       <div class="wx-days" data-k="wxdays"></div></div>`;break;
-    case 'sys':h=`<div class="in">${head}${[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['net','网络']].filter(([k])=>S.sysItems[k]).map(([k,n])=>`<div class="sysrow"><span>${n}</span><div class="bar"><i data-k="${k}b"></i></div><span data-k="${k}" style="text-align:right"></span></div>`).join('')}</div>`;break;
+    case 'sys':h=`<div class="in">${head}${[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['net','网络']].filter(([k])=>S.sysItems[k]).map(([k,n])=>`<div class="sysrow" ${k==='net'?'data-a="net"':''}><span>${n}</span><div class="bar"><i data-k="${k}b"></i></div><span data-k="${k}" style="text-align:right"></span></div>`).join('')}</div>`;break;
     case 'music':h=`<div class="in" style="justify-content:center"><div class="row" style="gap:16px"><div class="vinyl" data-k="vinyl"><div class="disc"><div class="lbl" data-k="vlbl"></div></div><div class="arm"></div></div>
       <div style="flex:1;min-width:0"><div data-k="title" class="hl" style="font-weight:600;font-size:1.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div class="sub" data-k="artist" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
-      <div class="row" style="margin:8px 0 6px"><div class="bar" style="flex:1;height:4px"><i data-k="prog"></i></div><span class="sub" data-k="ptime" style="font-size:.75em"></span></div>
+      <div class="row" style="margin:8px 0 6px"><div class="bar" data-seek style="flex:1;height:4px"><i data-k="prog"></i></div><span class="sub" data-k="ptime" style="font-size:.75em"></span></div>
       <div class="row"><div class="ctl"><i class="i" data-a="prev">${IC.prev}</i><i class="i" data-a="play"></i><i class="i" data-a="next">${IC.next}</i></div><div class="sp"></div><div class="bars" data-k="bars">${'<i></i>'.repeat(10)}</div></div></div></div></div>`;break;
     case 'fps':h=`<div class="in">${head}<div class="row" style="align-items:flex-end;gap:10px"><div class="fps-n hl" data-k="fps">--</div><div class="sub" style="line-height:1.5"><b data-k="fpsunit">Hz</b><br><span data-k="fpsms">-- ms</span></div><div class="sp"></div><div class="sub" style="text-align:right;font-size:.78em;line-height:1.5">最低 <b data-k="fpsmin">--</b><br>平均 <b data-k="fpsavg">--</b></div></div>
       <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polygon data-k="fpsa" points=""/><polyline data-k="fpsl" points=""/></svg></div>`;break;
     case 'lyrics':h=`<div class="in ${S.ly.align==='center'?'ly-center':''}" style="font-size:${S.ly.fs/14}em">${S.ly.mode==='full'?head:''}<div class="lyw"><div class="lyl" data-k="lyl"></div></div></div>`;break;
-    case 'todo':h=`<div class="in">${head}<div class="todo-in"><input placeholder="添加待办，回车保存" data-k="tin"></div><ul class="todo-list" data-k="tl"></ul></div>`;break;
+    case 'todo':h=`<div class="in"><div class="ttl"><i class="i">${t.ic}</i>${t.n}<span class="widget-tools"><button data-a="clearDone">清理已完成</button></span></div><div class="todo-in"><input placeholder="添加待办，回车保存" data-k="tin"></div><ul class="todo-list" data-k="tl"></ul></div>`;break;
     case 'launch':case 'sysentry':h=dockHTML(w);break;
-    case 'calendar':h=calHTML();break;
+    case 'calendar':h=calHTML(w);break;
     case 'folder':h=folderPreview(w);e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','展开'+(w.title||'文件夹'));break;
     case 'organizer':h=organizerHTML(w,head);break;
     case 'photo':h=w.s.img?'':w.link?`<div class="ph-link">${w.link.icon?`<img src="${esc(w.link.icon)}" alt="">`:`<i class="i">${IC.file}</i>`}<span>${esc(w.link.n)}</span></div>`:`<div class="ph-empty"><span data-a="photoUp"><i class="i">${t.ic}</i>点击上传图片</span><small>也可以把程序或文件拖进来，绑定后双击打开</small></div>`;break;
@@ -129,8 +131,9 @@ function mountWidget(w,e){
 }
 function renderTodos(e){
   const ul=e.querySelector('[data-k=tl]');
-  ul.innerHTML=S.todos.map((t,i)=>`<li class="${t.d?'done':''}" data-i="${i}"><span class="ck" data-a="ck">${t.d?`<i class="i">${IC.check}</i>`:''}</span><span>${esc(t.t)}</span><i class="i x" data-a="del">${IC.x}</i></li>`).join('')||'<li class="empty">暂无待办</li>';
+  e.querySelector('[data-a=clearDone]').hidden=!S.todos.some(t=>t.d);
+  ul.innerHTML=S.todos.map((t,i)=>`<li class="${t.d?'done':''}" data-i="${i}"><span class="ck" data-a="ck">${t.d?`<i class="i">${IC.check}</i>`:''}</span><span data-a="todoText">${esc(t.t)}</span><i class="i x" data-a="del">${IC.x}</i></li>`).join('')||'<li class="empty">暂无待办</li>';
 }
 function lyricPlaceholder(){if(!LIVE.media)return '未检测到正在播放的音乐';if(LIVE.lyr.searching)return '正在匹配歌词…';return `${LIVE.media.title}${LIVE.media.artist?' - '+LIVE.media.artist:''}（暂无歌词）`}
 function fillLyrics(e){const l=e.querySelector('[data-k=lyl]');if(!l)return;
-  l.innerHTML=LIVE.lines.length?LIVE.lines.map(o=>`<p>${esc(o.x)}</p>`).join(''):`<p class="cur ph">${esc(lyricPlaceholder())}</p>`;curLine=-2}
+  l.innerHTML=LIVE.lines.length?LIVE.lines.map((o,i)=>`<p data-line="${i}">${esc(o.x)}</p>`).join(''):`<p class="cur ph">${esc(lyricPlaceholder())}</p>`;curLine=-2}

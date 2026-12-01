@@ -593,3 +593,8 @@ body #cc.th-light .whin{background:#fff;border-color:rgba(0,0,0,.12)}
   box-shadow:0 10px 30px rgba(0,0,0,.4);animation:tin .25s ease;max-width:320px;display:flex;gap:10px;align-items:flex-start}
 @keyframes tin{from{opacity:0;transform:translateX(20px)}}
 #hint{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:30;color:rgba(255,255,255,.6);font-size:12px;background:rgba(0,0,0,.25);padding:6px 14px;border-radius:16px;backdrop-filter:blur(10px)}
+
+#toast button{background:none;color:#c7beff;border:0;cursor:pointer;font:inherit;text-decoration:underline;margin-left:5px}
+[data-seek]{touch-action:none}
+.zi.insert-before{box-shadow:inset 0 3px var(--brand)}.zi.insert-after{box-shadow:inset 0 -3px var(--brand)}
+.city-status{font-size:11px;max-width:138px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

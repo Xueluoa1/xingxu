@@ -94,14 +94,15 @@ function drawFpsPlot(row){
     const px=x(row[key+'T']),py=y(row[key]);
     h+=`<circle cx="${px}" cy="${py}" r="3" fill="currentColor"/><text x="${Math.min(610,px+5)}" y="${py+dy}">${label} ${rate(row[key])}</text>`;
   }
-  svg.innerHTML=h+'<path id="fps-cursor" class="cross" visibility="hidden"/>';
-  plotData={pts,end,x};if(hoverFraction!==null)inspectFpsPoint(plot,hoverFraction);
+  svg.innerHTML=h+'<g id="fps-cursor" visibility="hidden"><path class="cross"/><circle r="4" fill="currentColor"/><circle r="4" fill="var(--fps-low)"/></g>';
+  plotData={pts,end,x,y};if(hoverFraction!==null)inspectFpsPoint(plot,hoverFraction);
 }
 function inspectFpsPoint(plot,fraction){
   if(!plotData)return;
   const {pts,end,x}=plotData,t=clamp((fraction*700-42)/632,0,1)*end;
   const p=pts.reduce((best,p)=>Math.abs(p.t-t)<Math.abs(best.t-t)?p:best);
-  const cx=x(p.t),line=plot.querySelector('.cross');line.setAttribute('d',`M${cx} 20V152`);line.setAttribute('visibility','visible');
+  const cx=x(p.t),line=plot.querySelector('.cross');line.setAttribute('d',`M${cx} 20V152`);const cursor=line.parentElement;cursor.setAttribute('visibility','visible');
+  [...cursor.querySelectorAll('circle')].forEach((dot,i)=>{dot.setAttribute('cx',cx);dot.setAttribute('cy',plotData.y(i?(p.low??p.min):p.fps));});
   const tip=plot.querySelector('output');tip.hidden=false;
   tip.style.left=Math.min(plot.clientWidth-tip.offsetWidth,Math.max(0,cx/700*plot.clientWidth-58))+'px';
   tip.textContent=`${elapsed(p.t)}${p.weight>1?' – '+elapsed(p.end):''}   平均 ${rate(p.fps)} FPS\n1% Low ${rate(p.low??p.min)} FPS\n最低 ${rate(p.min)}  ·  最高 ${rate(p.max)}\n帧耗时 ${rate(p.ms)} ms`;
@@ -114,12 +115,15 @@ document.addEventListener('pointermove',ev=>{
 document.addEventListener('click',async ev=>{
   const btn=ev.target.closest('[data-fps],[data-record],[data-delete]');if(!btn)return;
   try{
-    if(btn.dataset.record){const id=btn.dataset.record;fpsSelected=id;fpsDetail=null;updateFpsPage();const row=await X.fpsAction('detail',id);if(fpsSelected===id){fpsDetail=row;updateFpsPage();$('#fps-chart-title')?.scrollIntoView({block:'start'});}return;}
-    if(btn.dataset.delete){await X.fpsAction('delete',btn.dataset.delete);return;}
+    if(btn.dataset.record){const id=btn.dataset.record;if(id===fpsSelected){fpsSelected=null;fpsDetail=null;updateFpsPage();return;}fpsSelected=id;fpsDetail=null;updateFpsPage();const row=await X.fpsAction('detail',id);if(fpsSelected===id){fpsDetail=row;updateFpsPage();$('#fps-chart-title')?.scrollIntoView({block:'start'});}return;}
+    if(btn.dataset.delete){await removeWithUndo('history',{id:btn.dataset.delete},'已删除帧率记录');return;}
     const cmd=btn.dataset.fps;
+    if(cmd==='clear'){await removeWithUndo('history',{id:null},'已清空帧率记录');return;}
     if(cmd==='live'){fpsSelected=null;fpsDetail=null;updateFpsPage();}
     else if(cmd==='access')$('#fps-settings').scrollIntoView();
     else if(cmd==='page')go('fps');
     else await X.fpsAction(cmd);
   }catch(e){toast(IC.warn,'帧率操作失败 · '+e.message);}
 });
+
+document.addEventListener('keydown',e=>{if(page==='fps'&&fpsSelected&&e.key==='Escape'){fpsSelected=null;fpsDetail=null;updateFpsPage();}});

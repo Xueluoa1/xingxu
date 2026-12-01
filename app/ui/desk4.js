@@ -6,11 +6,12 @@ L.addEventListener('contextmenu',ev=>{
   const tl=ev.target.closest('.tile[draggable]');CTX.dataset.ti=tl?tl.dataset.i:'';
   const boxItem=ev.target.closest('[data-a=boxItem]');
   const entry=boxItem?w.items[Number(boxItem.dataset.i)]:null;
-  CTX.dataset.boxPath=entry?.p||'';
+  CTX.dataset.boxPath=entry?.p||w.items?.[Number(tl?.dataset.i)]?.p||'';
+  const fileMenu=CTX.dataset.boxPath?'<div data-c="reveal">打开文件所在位置</div><div data-c="alias">修改显示名称…</div>':'';
   const dock=w.type==='launch'||w.type==='sysentry',lab=t=>`<div class="lab">${t}</div>`;
   const folderActions=w.type==='folder'?`<div data-c="folderOpen"><i class="i">${WTYPES.folder.ic}</i>展开文件夹</div><div data-c="rename"><i class="i">${IC.edit}</i>重命名…</div>${!w.s.img?`<div data-c="imgUp"><i class="i">${IC.img}</i>设置封面…</div>`:''}<hr>`:'';
   const fpsMenu=w.type==='fps'?`${lab('采集内容')}<div class="pre">${Object.entries({game:'智能游戏',foreground:'前台程序',display:'刷新率'}).map(([k,n])=>`<span data-c="fpsMode" data-v="${k}" class="${k===(w.fpsMode||'game')?'on':''}">${n}</span>`).join('')}</div><div data-c="fpsPage">查看帧率曲线与对局记录…</div><div data-c="edit">编辑样式与采集授权…</div><hr>`:'';
-  CTX.innerHTML=`${fpsMenu}${folderActions}${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
+  CTX.innerHTML=`${fpsMenu}${folderActions}${fileMenu}${entry?`<div data-c="boxRemove"><i class="i">${IC.del}</i>从收纳盒移除「${esc(entry.n)}」</div><hr>`:''}${tl?`<div data-c="tdel"><i class="i">${IC.del}</i>从快捷启动移除「${esc(w.items[+tl.dataset.i].n)}」</div><hr>`:''}${lab(WTYPES[w.type].n+' · 预设样式')}
     <div class="pre">${Object.entries(PRESETS).map(([k,n])=>`<span data-c="pre" data-v="${k}" class="${p===k?'on':''}">${n}</span>`).join('')}</div><hr>
     ${lab((w.type==='folder'?'文件夹封面':'图片填充')+(w.s.img?'':' · 选择方式后上传图片'))}
     <div class="pre"><span data-c="fit" data-v="stretch" class="${w.s.img&&w.s.fit==='stretch'?'on':''}">拉伸填充</span><span data-c="fit" data-v="cover" class="${w.s.img&&w.s.fit!=='stretch'?'on':''}">裁切填充</span></div>
@@ -26,8 +27,7 @@ L.addEventListener('contextmenu',ev=>{
     <div data-c="hide"><i class="i">${IC.eyeOff}</i>隐藏</div>
     <div data-c="del" class="dan"><i class="i">${IC.del}</i>移除插件</div>`;
   CTX.dataset.id=w.id;CTX.style.display='block';menuOpen=true;
-  CTX.style.left=Math.max(8,Math.min(ev.clientX,innerWidth-CTX.offsetWidth-8))+'px';CTX.style.top=Math.max(8,Math.min(ev.clientY,innerHeight-CTX.offsetHeight-8))+'px';
-  reportHit();
+  menuPosition(CTX,ev.clientX,ev.clientY,innerWidth,innerHeight);reportHit();
 });
 function setSize(w,k,v){if(!w||v==null||isNaN(v))return;
   if(k==='r'){w.s.r=clamp(Math.round(v),0,40);styleWidget(w);save();return}
@@ -48,10 +48,9 @@ CTX.addEventListener('click',ev=>{
   if(c==='pre'){w.s.preset=a.dataset.v;styleWidget(w);toast(IC.style,`已将「${WTYPES[w.type].n}」切换为「${PRESETS[a.dataset.v]}」样式`)}
   if(c==='edit'){X.send('main','cc','widgets:'+w.id);return}
   if(c==='dir'){setDir(w,a.dataset.v);return}
-  if(c==='boxRemove'){
-    w.items=w.items.filter(item=>item.p!==CTX.dataset.boxPath);remount(w);save();return;
-  }
-  if(c==='tdel'){const ti=+CTX.dataset.ti,[it]=w.items.splice(ti,1);remount(w);toast(IC.del,`已从快捷启动移除「${esc(it.n)}」`)}
+  if(c==='reveal'){fileAction(CTX.dataset.boxPath,true);return;}
+  if(c==='alias'){editAlias(w,CTX.dataset.boxPath);return;}
+  if(c==='boxRemove'||c==='tdel'){removeWithUndo('item',{id:w.id,path:CTX.dataset.boxPath},'已移除快捷项目');return;}
   if(c==='fit'){if(w.s.img){w.s.fit=a.dataset.v;styleWidget(w);if(a.dataset.v==='cover'&&w.s.iw)cropFor(w)}else{pickImage(w,a.dataset.v);return}}
   if(c==='crop'){cropFor(w);return}
   if(c==='lnkPick'){linkTarget=w.id;$('#linkFile').click();return}
@@ -61,7 +60,7 @@ CTX.addEventListener('click',ev=>{
   if(c==='top'){w.top=!w.top;save();renderWidgets();toast(IC.pin,w.top?'已置顶显示':'已回到桌面层');return}
   if(c==='lock'){w.lock=!w.lock;styleWidget(w)}
   if(c==='hide'){w.vis=false;renderWidgets();toast(IC.eyeOff,`已隐藏「${WTYPES[w.type].n}」，可在控制中心重新显示`)}
-  if(c==='del'){S.widgets=S.widgets.filter(x=>x!==w);renderWidgets();toast(IC.del,`已移除「${WTYPES[w.type].n}」`)}
+  if(c==='del'){removeWithUndo('widget',{id:w.id},'已移除桌面插件');return;}
   save();
 });
 
@@ -130,7 +129,7 @@ X.on('crop',id=>{const w=findW(id);if(w&&ROLE==='deskTop')openCrop(w)});
 function cropFor(w){if(ROLE==='deskTop')openCrop(w);else X.send('deskTop','crop',w.id)}
 X.on('pick',({id,fit})=>{const w=findW(id);if(w&&mine(w))pickImage(w,fit)});
 // 日期变化时刷新日历
-let today=new Date().getDate();setInterval(()=>{const d=new Date().getDate();if(d!==today){today=d;qa('.wg[data-t=calendar]').forEach(e=>{const w=findW(e.dataset.id);mountWidget(w,e)})}},60000);
+let today=new Date().getDate();setInterval(()=>{const d=new Date().getDate();if(d!==today){today=d;qa('.wg[data-t=calendar]').forEach(e=>{const w=findW(e.dataset.id);if(w)remount(w)})}},60000);
 window.onLive=onDesktopLive;
 renderWidgets();requestAnimationFrame(loop);
 
@@ -139,3 +138,18 @@ let linkTarget=null;
 $('#linkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';const w=findW(linkTarget);if(!f||!w)return;
   const p=X.pathOf(f);if(!p){toast(IC.warn,'无法读取该文件的路径');return}
   w.link=await linkOf(p);remount(w);save();toast(IC.add,`已绑定「${esc(w.link.n)}」，双击相框即可打开`)};
+
+function menuPosition(menu,x,y,width,height){
+  const coord=(p,size,full)=>clamp(p+size+8>full?p-size-3:p+2,4,Math.max(4,full-size-4));
+  menu.style.left=coord(x,menu.offsetWidth,width)+'px';menu.style.top=coord(y,menu.offsetHeight,height)+'px';
+}
+function editAlias(w,path){
+  const item=w.items?.find(i=>i.p===path);if(!item)return;
+  document.getElementById('aliasBox')?.remove();
+  const form=document.createElement('form');form.id='aliasBox';form.innerHTML='<label>修改显示名称<input maxlength="100" required></label><button>保存</button><button type="button">取消</button>';
+  document.body.append(form);const field=form.querySelector('input');field.value=item.n;field.focus();field.select();reportHit(true);
+  const close=()=>{form.remove();reportHit(true);};
+  form.onsubmit=e=>{e.preventDefault();const current=findW(w.id),entry=current?.items?.find(i=>i.p===path);if(entry&&field.value.trim()){entry.n=field.value.trim();commitFolder(current);}close();};
+  form.lastElementChild.onclick=close;form.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
+}
+X.on('locate',id=>{const el=L.querySelector('.wg[data-id="'+CSS.escape(id)+'"]');if(el)el.animate([{outline:'3px solid transparent'},{outline:'3px solid var(--ac)'},{outline:'3px solid transparent'}],{duration:580,iterations:2});});

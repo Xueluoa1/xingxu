@@ -50,7 +50,7 @@ function expandFolder({id,fromRect,rename}) {
     <button data-f="crop" title="调整裁剪" aria-label="调整裁剪"><i class="i">${IC.crop}</i></button>
     <button data-f="close" title="收起（Esc）" aria-label="收起文件夹"><i class="i">${IC.x}</i></button></div></header>
     <div class="folder-grid"></div><footer><button data-f="add"><i class="i">${IC.add}</i> 添加文件…</button></footer>
-    <div class="folder-item-menu" hidden><button data-f="openItem">打开</button><button data-f="removeItem">从文件夹移除</button></div></section>`;
+    <div class="folder-item-menu" hidden><button data-f="openItem">打开</button><button data-f="reveal">打开文件所在位置</button><button data-f="alias">修改显示名称…</button><button data-f="removeItem">从文件夹移除</button></div></section>`;
   folderStage.hidden = false;
   folderStage.classList.remove('closing');
   const panel = folderStage.firstElementChild;
@@ -114,6 +114,7 @@ function finishFolder() {
 }
 function closeFolder(immediate = false) {
   if (!folderSession) return;
+  const title=folderStage.querySelector('.folder-title');if(title&&folderSession.dirtyTitle)saveFolderTitle(title);
   if (immediate) { finishFolder(); return; }
   if (folderSession.closing) return;
   folderSession.closing = true;
@@ -160,10 +161,10 @@ function hideFolderMenu() {
   if (menu) menu.hidden = true;
 }
 function commitFolder(w) { save(); remount(w); syncFolder(); }
-function openFolderItem(w,path) {
+async function openFolderItem(w,path) {
   if (!(w.items || []).some(item => item.p === path)) return;
-  X.open(path);
-  if (w.autoClose !== false) closeFolder();
+  const session=folderSession;
+  if(await fileAction(path)&&w.autoClose!==false&&folderSession===session)closeFolder();
 }
 folderStage.addEventListener('pointerdown',ev => {
   if (ev.target === folderStage && ev.button === 0) {
@@ -195,15 +196,18 @@ folderStage.addEventListener('click',ev => {
     case 'crop': openCrop(w); break;
     case 'add': chooseFolderContent(w,'files'); break;
     case 'openItem': openFolderItem(w,itemPath); break;
-    case 'removeItem': w.items=w.items.filter(i=>i.p!==itemPath); commitFolder(w); break;
+    case 'removeItem':removeWithUndo('item',{id:w.id,path:itemPath},'已从文件夹移除');break;
+    case 'reveal':fileAction(itemPath,true);break;
+    case 'alias':editAlias(w,itemPath);break;
     default: if (button.dataset.path) openFolderItem(w,button.dataset.path);
   }
 });
-folderStage.addEventListener('change',ev => {
-  if (!ev.target.matches('.folder-title') || !folderSession) return;
-  const w=findW(folderSession.id);
-  if(w){w.title=ev.target.value.trim(); ev.target.value=folderName(w); commitFolder(w);}
-});
+function saveFolderTitle(field){
+  const w=folderSession&&findW(folderSession.id);if(!w)return;
+  folderSession.dirtyTitle=false;const name=field.value.trim();if(name!==folderName(w)){w.title=name;save();remount(w);}
+}
+folderStage.addEventListener('input',e=>{if(folderSession&&e.target.matches('.folder-title'))folderSession.dirtyTitle=true;});
+folderStage.addEventListener('change',e=>{if(e.target.matches('.folder-title'))saveFolderTitle(e.target);});
 folderStage.addEventListener('contextmenu',ev => {
   ev.preventDefault();
   const item=ev.target.closest('.folder-item');
@@ -212,12 +216,11 @@ folderStage.addEventListener('contextmenu',ev => {
   const panel=folderStage.firstElementChild, menu=panel.querySelector('.folder-item-menu');
   const rect=panel.getBoundingClientRect();
   menu.hidden=false;
-  menu.style.left=clamp(ev.clientX-rect.left,4,panel.clientWidth-menu.offsetWidth-4)+'px';
-  menu.style.top=clamp(ev.clientY-rect.top,4,panel.clientHeight-menu.offsetHeight-4)+'px';
+  menuPosition(menu,ev.clientX-rect.left,ev.clientY-rect.top,panel.clientWidth,panel.clientHeight);
   menu.firstElementChild.focus();
 });
 addEventListener('keydown',ev => {
-  if (!folderOpen || ev.isComposing) return;
+  if (!folderOpen || ev.isComposing || $('#aliasBox')) return;
   if (ev.key==='Escape') {
     ev.preventDefault();
     if (cropOpen) { $('#cCancel').click(); return; }

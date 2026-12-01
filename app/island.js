@@ -32,7 +32,7 @@ class Island{
   status(){const p=this.bridge.state;return {installed:p.installed,online:p.online,canCollect:p.canCollect,collecting:p.collecting};}
   snapshot(){
     const d=this.display().bounds,b=this.win?.getBounds()||d;
-    return {peripherals:this.bridge.state,full:!!this.full,notice:this.card||null,wall:this.wallpaper(),
+    return {peripherals:this.bridge.state,offset:this.cfg.offset,full:!!this.full,notice:this.card||null,wall:this.wallpaper(),
       screen:{x:b.x-d.x,y:b.y-d.y,width:d.width,height:d.height}};
   }
   send(){if(this.win&&!this.win.isDestroyed())this.win.webContents.send('island:live',this.snapshot());}
@@ -99,13 +99,16 @@ class Island{
       this.card.until=Date.now()+this.remaining;this.cardTimeout=setTimeout(()=>this.endNotice(),this.remaining);this.remaining=null;
     }
   }
-  menu(){
+  menu(itemPath){
     const option=(key,value,label)=>({label,type:'radio',checked:this.cfg[key]===value,click:()=>this.configure(key,value)});
-    Menu.buildFromTemplate([
+    const item=this.cfg.shelf.find(i=>i.p===itemPath);
+    let choice=null;
+    const items=item?[['open','打开'],['reveal','在文件夹中显示'],['remove','移除']].map(([cmd,label])=>({label,click:()=>{choice=cmd;}})):[
       ...[['top','顶部'],['left','左侧'],['right','右侧']].map(([v,l])=>option('edge',v,l)),
       {type:'separator'},option('form','capsule','常驻胶囊'),option('form','strip','贴边呼吸条'),{type:'separator'},
       ...[['settings','打开灵动岛设置…'],['reset','恢复默认设置'],['hide','隐藏灵动岛']].map(([k,label])=>({label,click:()=>this.configure(k)}))
-    ]).popup({window:this.win});
+    ];
+    return new Promise(resolve=>Menu.buildFromTemplate(items).popup({window:this.win,callback:()=>setImmediate(()=>resolve(choice))}));
   }
   armTimer(){
     const end=this.cfg.timer?.end||0;if(end===this.deadline)return;
@@ -124,22 +127,24 @@ class Island{
     if(phase==='end'){this.dragOrigin=null;this.changed();return;}
     if(phase!=='update')return;
     const range=side?d.height:d.width;
-    if(range>0){this.cfg.offset=limit(this.dragOrigin.offset+100*(pos-this.dragOrigin.pos)/range,-45,45);this.place();}
+    if(range>0){const raw=this.dragOrigin.offset+100*(pos-this.dragOrigin.pos)/range;
+      const offset=Math.abs(raw)<=2?0:limit(raw,-45,45);if(this.cfg.offset!==offset){this.cfg.offset=offset;this.place();}}
   }
   async add(paths){
     if(!Array.isArray(paths))return 0;
     const b=this.win, generation=this.generation, list=this.cfg.shelf;
-    let count=0;
-    for(const value of paths.slice(0,24)){
+    let count=0,duplicates=0,full=0,invalid=0;
+    for(const value of paths.slice(0,256)){
       const p=localPath(value),has=()=>list.some(i=>i.p.toLowerCase()===p.toLowerCase());
-      if(list.length>=24)break;
-      if(!p||has()||!available(p))continue;
+      if(!p||!available(p)){invalid++;continue;}
+      if(has()){duplicates++;continue;}
+      if(list.length>=24){full++;continue;}
       let icon={};try{icon=await iconEntry(p);}catch{}
       if(this.win!==b||this.generation!==generation||this.cfg.shelf!==list)break;
-      if(list.length>=24||has())continue;
+      if(has()){duplicates++;continue;}if(list.length>=24){full++;continue;}
       list.push({p,n:path.basename(p)||p,...icon});count++;
     }
-    if(count)this.changed();return count;
+    if(count)this.changed();return {count,duplicates,full,invalid};
   }
   drag(event,paths){
     if(!Array.isArray(paths))return;
@@ -153,21 +158,22 @@ class Island{
   async action(cmd,arg){
     const cfg=this.cfg,s=this.state();
     switch(cmd){
-      case 'menu':this.menu();return true;
+      case 'menu':return this.menu(arg);
       case 'notice-hover':this.holdNotice(arg?.id,arg?.hold===true);return true;
       case 'notice-open':if(this.card?.id===arg){this.noticePanel=true;this.endNotice();}return true;
       case 'panel-closed':this.noticePanel=false;this.visibility();return true;
       case 'focus':this.win.setFocusable(arg===true);if(arg===true)this.win.focus();return true;
       case 'shelf-add':return this.add(arg);
+      case 'shelf-remove-many':if(!Array.isArray(arg))return false;cfg.shelf=cfg.shelf.filter(i=>!arg.includes(i.p));break;
       case 'shelf-remove':cfg.shelf=cfg.shelf.filter(i=>i.p!==arg);break;
       case 'shelf-clear':cfg.shelf=[];break;
       case 'open':return cfg.shelf.some(i=>i.p===arg)&&available(arg)?(await shell.openPath(arg))||true:'文件已移动或删除';
       case 'compact':if(!modes.includes(arg)||!cfg.contents.includes(arg))return false;cfg.compact=arg;break;
-      case 'todo-add':if(typeof arg!=='string'||!arg.trim())return false;s.todos.push({t:arg.trim().slice(0,256),d:false});break;
-      case 'todo-toggle':{
+      case 'todo-add':if(typeof arg!=='string'||!arg.trim())return false;s.todos.unshift({t:arg.trim().slice(0,256),d:false});break;
+      case 'todo-delete':case 'todo-toggle':{
         if(!Number.isInteger(arg?.i)||arg.i<0||arg.i>=s.todos.length)return false;
         const item=s.todos[arg.i];if(item.t!==arg.t)return false;
-        item.d=!item.d;break;
+        if(cmd==='todo-delete')s.todos.splice(arg.i,1);else item.d=!item.d;break;
       }
       case 'timer-toggle':{
         const t=cfg.timer;if(!t)return false;

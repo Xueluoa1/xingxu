@@ -178,3 +178,15 @@ footer{gap:6px}footer small{flex:1}footer button{padding:0 6px;height:18px;font-
   --border:1px solid #dcdcdc;--shadow:none;
   --card:#f7f7f7;--card-border:1px solid #e4e4e4;
 }
+
+#island.moving,#island.moving *{cursor:grabbing!important}
+#island.moving #feedback{display:block;bottom:1px;z-index:4}
+#island.moving:not([data-state=expanded]){width:120px;height:32px;border-radius:16px}
+#island.moving:not([data-state=expanded]) #cap{visibility:hidden}
+#island.moving:not([data-state=expanded]) #feedback{bottom:50%;transform:translate(-50%,50%);font-size:11px}
+#todoList button,#clearDone{font-size:10px}
+.todo-line{display:flex;align-items:center}.todo-line .todoRow{flex:1}.todo-line .deleteTodo{opacity:0;padding:2px 5px}
+.todo-line:hover .deleteTodo,.todo-line:focus-within .deleteTodo{opacity:1}
+#clearDone{align-self:flex-end;color:var(--sub)}
+#toast{position:absolute;bottom:8px;right:10px;z-index:5}#toast>div{border-radius:10px;background:var(--ink);color:var(--feedback-text);padding:3px 8px;font-size:11px}#toast button{margin-left:6px;text-decoration:underline}
+[data-seek]{cursor:pointer;touch-action:none}

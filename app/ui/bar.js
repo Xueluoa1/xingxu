@@ -37,6 +37,7 @@ function update(){
   q('[data-k=cpu]').forEach(e=>setT(e,Math.round(LIVE.sys.cpu)+'%'));
   q('[data-k=mem]').forEach(e=>setT(e,Math.round(LIVE.sys.mem)+'%'));
   q('.tw[data-t=weather]').forEach(el=>{const w=wxFor(S.tbw.find(o=>o.id===el.dataset.id));
+    if(el._weatherUntil>Date.now())return;
     const s=k=>el.querySelector(`[data-k=${k}]`);if(!w||w.temp==null){setT(s('twwxe'),'');setT(s('twwx'),'—');setT(s('twcity'),w?.err||'');return;}const c=wx(w.code);
     setT(s('twwxe'),c.e);setT(s('twwx'),`${Math.round(w.temp)}° ${w.text||c.t}`);setT(s('twcity'),w.city)});
   const m=LIVE.media;
@@ -61,8 +62,16 @@ function tickBars(){const pl=!!(LIVE.media&&LIVE.media.playing);
   document.querySelectorAll('.bars').forEach(b=>[...b.children].forEach((x,i)=>x.style.height=Math.round(barH[i%16]*100)+'%'))}
 setInterval(()=>{if(LIVE.paused)return;onLine();if(document.querySelector('.bars')&&LIVE.media)tickBars()},100);
 setInterval(update,1000);
-document.addEventListener('click',ev=>{
+document.addEventListener('auxclick',ev=>{if(ev.button===1&&ev.target.closest('.tw[data-t=lyric]')){ev.preventDefault();X.media('play');}});
+document.addEventListener('click',async ev=>{
   const e=ev.target.closest('.tw');if(!e)return;const w=S.tbw.find(x=>x.id===e.dataset.id);
+  if(w.type==='notify'){X.focusTodos();return;}
+  if(w.type==='weather'){
+    const name=cityOf(w);if(!name)return;const line=e.querySelector('[data-k=twcity]');e._weatherUntil=Infinity;line.textContent='正在刷新…';
+    try{const result=await X.weatherRefresh(name);if(!e.isConnected)return;
+      line.textContent=result?.err||(!result?'刷新失败':'湿度 '+(result.hum??'—')+'%');if(result?.temp!=null)setT(e.querySelector('[data-k=twwx]'),Math.round(result.temp)+'° '+(result.text||wx(result.code).t));
+    }finally{e._weatherUntil=Date.now()+3000;}return;
+  }
   if(w.type==='lyric'){S.on.dlyric=true;const l=S.widgets.find(x=>x.type==='lyrics');if(l){l.vis=!l.vis;save()}return}
   X.send('main','cc',w.type==='notify'?'home':'tbw:'+w.id);
 });

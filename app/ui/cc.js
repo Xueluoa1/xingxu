@@ -16,7 +16,7 @@ const seg=(k,opts,v)=>`<div class="seg" data-seg="${k}">${Object.entries(opts).m
 const rng=(k,v,min,max,unit='')=>`<input type="range" data-rg="${k}" min="${min}" max="${max}" value="${v}"><span class="val" data-rv="${k}">${v}${unit}</span>`;
 const col=(k,v)=>`<input type="color" data-col="${k}" value="${v}">`;
 // 城市：可从常用城市列表选择，也可直接输入；ph 为留空时的提示
-const city=(k,v,ph)=>`<span class="cbox"><input class="tin city" data-city="1" data-txt="${k}" value="${esc(v||'')}" placeholder="${esc(ph)}" spellcheck="false" autocomplete="off"><span class="csug"></span></span>`;
+const city=(k,v,ph)=>`<span class="cbox"><input class="tin city" data-city="1" data-txt="${k}" value="${esc(v||'')}" placeholder="${esc(ph)}" spellcheck="false" autocomplete="off"><span class="csug"></span></span><small class="city-status"></small><button class="btn sm" data-city-refresh title="刷新天气">↻</button>`;
 const wxSource=()=>set('','天气信息来源','',seg('settings.wxSrc',{cma:'中国气象局',openmeteo:'全球气象',wttr:'wttr.in'},S.settings.wxSrc));
 const dispName=d=>d.primary?`主屏（${d.w}×${d.h}）`:`扩展屏 ${d.no}${d.label?' · '+d.label:''}（${d.w}×${d.h}）`;
 function dispPick(k,v){const L=ENV.displays||[];if(!L.find(d=>d.id===v))v='primary';
@@ -42,7 +42,7 @@ function pageHome(){
     <div class="stat"><i class="i si">&#xE7C4;</i><span class="muted">任务栏挂件</span><b class="num">${S.tbw.length}</b><span class="muted">个挂件</span></div>
     <div class="stat"><i class="i si">&#xE771;</i><span class="muted">全局样式</span><b>${PRESETS[S.preset]}</b><span class="muted">预设</span></div>
   </div>
-  <h3>功能开关</h3>
+  <h3>功能开关</h3><div class="card">${set('','灵动岛','显示 / 隐藏灵动岛（Alt+Shift+I）',sw('on.island',S.on.island))}</div>
   <div class="card">${set('','桌面插件','在桌面显示所有插件（Alt+Shift+D）',sw('on.widgets',S.on.widgets))}</div>
   <div class="card">${set('','任务栏美化','透明 / 亚克力 / 纯色任务栏，主副屏同时生效；关闭或退出星叙时自动还原（Alt+Shift+T）',sw('on.tb',S.on.tb))}</div>
   <div class="card">${set('','任务栏挂件','在任务栏空白区显示挂件，不影响原有操作',sw('on.tbw',S.on.tbw))}</div>
@@ -51,7 +51,7 @@ function pageHome(){
   ${presetCards('global',S.preset)}
   <div style="margin-top:10px;display:flex;gap:8px"><button class="btn pri" data-b="applyAll"><i class="i">&#xE771;</i>应用到全部插件、任务栏与控制中心</button></div>
   <h3>正在播放</h3>
-  <div class="card np">${cover(m)}<div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):'打开任意支持系统媒体控制的音乐软件即可识别'}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div><div class="prog"><i id="ccProg"></i></div></div></div>`;
+  <div class="card np">${cover(m)}<div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):'打开任意支持系统媒体控制的音乐软件即可识别'}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div><div class="prog" data-seek><i id="ccProg"></i></div></div></div>`;
 }
 function pageWidgets(){
   const w=S.widgets.find(x=>x.id===selW);
@@ -65,7 +65,7 @@ function pageWidgets(){
     <span class="ibtn ${x.vis?'':'off'}" data-wt="vis" title="显示/隐藏"><i class="i">${x.vis?IC.eye:IC.eyeOff}</i></span>
     <span class="ibtn ${x.top?'on':''}" data-wt="top" title="置顶 / 桌面层"><i class="i">&#xE718;</i></span>
     <span class="ibtn ${x.lock?'on':''}" data-wt="lock" title="锁定位置"><i class="i">&#xE72E;</i></span>
-    <span class="ibtn" data-wt="del" title="移除"><i class="i">&#xE74D;</i></span></div>`).join('')||'<div class="muted" style="padding:10px">还没有插件，从上方插件库添加一个吧</div>'}</div>`;
+    <span class="ibtn" data-wt="locate" title="定位插件"><i class="i">&#xE81D;</i></span><span class="ibtn" data-wt="del" title="移除"><i class="i">&#xE74D;</i></span></div>`).join('')||'<div class="muted" style="padding:10px">还没有插件，从上方插件库添加一个吧</div>'}</div>`;
   if(!w)return h;
   const s=w.s;
   return h+`<h3>样式编辑 · ${WTYPES[w.type].n}</h3>

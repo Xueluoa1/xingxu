@@ -9,12 +9,12 @@
 <nav aria-label="功能分页"><button data-tab="music">♪ 实况</button><button data-tab="shelf">▱ 中转 <span id="count"></span></button><button data-tab="devices">ϟ 外设</button><button data-tab="focus">✓ 专注</button><button id="fold" title="收起" aria-label="收起">×</button></nav>
 <section id="music" class="split">
 <div class="bento player"><div class="track"><span id="album"></span><div><b id="song"></b><small id="artist"></small></div></div><p id="line"></p>
-<progress id="position" max="1" value="0" aria-label="播放进度"></progress><div class="playerFoot"><small id="times"></small><div class="controls"><button data-media="prev" title="上一首"><i class="i">&#xE892;</i></button><button data-media="play" id="play"></button><button data-media="next" title="下一首"><i class="i">&#xE893;</i></button></div></div></div>
+<progress data-seek id="position" max="1" value="0" aria-label="播放进度"></progress><div class="playerFoot"><small id="times"></small><div class="controls"><button data-media="prev" title="上一首"><i class="i">&#xE892;</i></button><button data-media="play" id="play"></button><button data-media="next" title="下一首"><i class="i">&#xE893;</i></button></div></div></div>
 <div class="tiles"><button class="bento tile" id="fpsTile" title="打开帧率监控"><small>游戏帧率 ↗</small><b id="fpsValue"></b></button><div class="bento tile"><small id="weatherLabel">天气</small><b id="weatherValue"></b></div><div class="bento tile"><small>下行网速</small><b id="netValue"></b></div><button class="bento tile" id="deviceTile" title="查看外设"><small id="deviceLabel"></small><b id="deviceValue"></b></button></div>
 </section>
 <section id="shelf" class="stack" hidden><div id="files" class="scroll"></div><footer><small>拖入暂存 · 拖出投递</small><button id="emptyShelf">清空</button></footer></section>
 <section id="devices" class="stack" hidden><div id="devicesList" class="scroll"></div><footer><small id="connection"></small><button id="refresh">↻ 刷新</button><button id="monitor">↗ 监视器</button></footer></section>
 <section id="focus" class="split" hidden><div class="bento clock"><b id="remaining"></b><div class="durations"><button data-min="25">25′</button><button data-min="15">15′</button><button data-min="5">5′</button><input id="minutes" type="number" min="1" max="1440" placeholder="自定" aria-label="自定义分钟"></div><div class="timerActions"><button id="startTimer"></button><button id="resetTimer">重置</button></div></div>
-<div class="bento tasks"><form id="newTodo"><input maxlength="256" placeholder="＋ 添加待办，回车保存" aria-label="新增待办"></form><div id="todos" class="scroll"></div></div></section>
-<output id="feedback" aria-live="polite"></output></div></div></main></div>
+<div class="bento tasks"><form id="newTodo"><input maxlength="256" placeholder="＋ 添加待办，回车保存" aria-label="新增待办"></form><div id="todos" class="scroll"></div><button id="clearDone" hidden>清理已完成</button></div></section>
+</div></div><output id="feedback" aria-live="polite"></output></main></div>
 <script src="common.js"></script><script src="island-ui.js"></script></body></html>

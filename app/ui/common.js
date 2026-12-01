@@ -58,8 +58,48 @@ function fmtRate(b){if(b<1024)return Math.round(b)+'B';if(b<1048576)return (b/10
 /* ---- 状态：主进程持有，各窗口修改后提交，再由主进程广播给其他窗口 ---- */
 let S=X.getState(),ENV=X.env();
 const save=()=>X.setState(S);
-function toast(ic,msg){const t=$('#toast');if(!t)return;const d=document.createElement('div');d.innerHTML=`<i class="i" style="color:#b9b2ff;font-size:15px">${ic}</i><span>${msg}</span>`;t.appendChild(d);setTimeout(()=>{d.style.transition='opacity .3s';d.style.opacity=0;setTimeout(()=>d.remove(),300)},2600)}
-
+function toast(ic,msg,action){
+  let host=$('#toast');if(!host){host=document.createElement('div');host.id='toast';(X.role==='island'?$('#island'):document.body).append(host);}
+  const row=document.createElement('div');row.innerHTML='<i class="i">'+ic+'</i><span>'+msg+'</span>';
+  if(action){const button=document.createElement('button');button.type='button';button.textContent='撤销';
+    button.onclick=e=>{e.stopPropagation();button.disabled=true;action();remove();};row.append(button);}
+  function remove(){row.remove();if(typeof reportHit==='function')reportHit();}
+  host.append(row);if(typeof reportHit==='function')reportHit();
+  setTimeout(remove,action?5000:2600);
+}
+async function removeWithUndo(kind,arg,msg){
+  const token=await X.remove(kind,arg);
+  if(token)toast(IC.del,msg,async()=>{if(!await X.undo(token))toast(IC.warn,'撤销时间已结束');});
+}
+async function fileAction(p,reveal=false){
+  const result=await (reveal?X.reveal(p):X.open(p));
+  if(result!==true)toast(IC.warn,esc(result||'无法打开目标'));
+  return result===true;
+}
+X.on('feedback',msg=>toast(IC.warn,esc(msg)));
+function seekMedia(sec){
+  const m=LIVE.media;if(m&&m.dur>0&&Number.isFinite(sec))X.seek(clamp(sec,0,m.dur),m.title+'|'+m.artist);
+}
+// 拖动中只预览，松手提交一个 SMTC 命令。
+let seekDrag=null;
+function pointTime(el,x){const r=el.getBoundingClientRect();return clamp((x-r.left)/Math.max(1,r.width),0,1)*(LIVE.media?.dur||0);}
+document.addEventListener('pointerdown',ev=>{
+  const el=ev.target.closest('[data-seek]');if(!el||ev.button!==0||!LIVE.media?.dur)return;
+  ev.preventDefault();ev.stopPropagation();el.setPointerCapture(ev.pointerId);
+  seekDrag={el,id:ev.pointerId,key:LIVE.media.title+'|'+LIVE.media.artist,sec:pointTime(el,ev.clientX)};
+},true);
+document.addEventListener('pointermove',ev=>{
+  const el=seekDrag?.el||ev.target.closest('[data-seek]');if(!el||!LIVE.media?.dur)return;
+  const sec=pointTime(el,ev.clientX);el.title=fmt(sec);
+  if(seekDrag?.id===ev.pointerId){seekDrag.sec=sec;const pct=sec/LIVE.media.dur;
+    if(el.tagName==='PROGRESS')el.value=pct;else if(el.firstElementChild)el.firstElementChild.style.width=pct*100+'%';}
+});
+document.addEventListener('pointerup',ev=>{
+  if(seekDrag?.id!==ev.pointerId)return;
+  const {el,key}=seekDrag;seekDrag=null;
+  if(LIVE.media&&key===LIVE.media.title+'|'+LIVE.media.artist)seekMedia(pointTime(el,ev.clientX));
+});
+document.addEventListener('lostpointercapture',ev=>{if(seekDrag?.id===ev.pointerId)seekDrag=null;});
 /* ---- 实时数据：媒体、歌词、系统、天气 ---- */
 const LIVE={media:ENV.media||null,lyr:ENV.lyrics||{lrc:'',src:'',total:0,searching:false},lines:parseLrc(ENV.lyrics?.lrc),sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
 // 天气按城市分开：插件可单独指定城市，留空则跟随设置里的默认城市
@@ -70,7 +110,7 @@ function fpsDisplay(key){
   const list=ENV.displays||[],id=!key||key==='follow'?ENV.deskDisp:key;
   return list.find(d=>d.id===id)||list.find(d=>d.primary)||{hz:ENV.hz||60};
 }
-function mediaPos(){const m=LIVE.media;if(!m)return 0;let p=m.pos||0;if(m.playing)p+=(Date.now()-m.at)/1000;return m.dur>0?Math.min(p,m.dur):p}
+function mediaPos(){const m=LIVE.media;if(!m)return 0;if(seekDrag&&seekDrag.key===m.title+'|'+m.artist)return seekDrag.sec;let p=m.pos||0;if(m.playing)p+=(Date.now()-m.at)/1000;return m.dur>0?Math.min(p,m.dur):p}
 function curLyricIndex(){const t=mediaPos()+(S.ly.offset||0);let i=-1;for(let k=0;k<LIVE.lines.length;k++)if(LIVE.lines[k].t<=t)i=k;return i}
 X.onMedia(m=>{LIVE.media=m;window.onLive&&onLive('media')});
 X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc);window.onLive&&onLive('lyrics')});

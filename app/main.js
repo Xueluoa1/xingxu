@@ -142,6 +142,8 @@ function collectImages() {
   }
   lastImageRefs = complete ? key : undefined;
 }
+const {Undo,takeEntries}=require('./undo');
+const undo=new Undo(()=>{if(!quitting)setImmediate(()=>{if(!quitting){syncLayers();saveState();}});});
 let saveTimer = null;
 function flushState() {
   clearTimeout(saveTimer);
@@ -149,6 +151,7 @@ function flushState() {
   try {
     fs.writeFileSync(CFG + '.tmp', JSON.stringify(S));
     fs.renameSync(CFG + '.tmp', CFG);
+    if(undo.actions.size)return; // 短暂保留撤销条目使用的图片和图标。
     collectImages();
     if(imageCleanupEnabled && fps && !fps.history.error)collectIcons(S,fps.history.rows,fps.round);
   } catch (e) { console.error(e); }
@@ -321,7 +324,7 @@ function retireLayer(role){
 }
 function updateTopIdle(){
   const b=W.deskTop;if(!b)return;
-  if(S.widgets.some(w=>visibleWidget(w)&&topWidget(w))||b._hit.capture||b._folderPicker||b._pendingRelay){
+  if(S.widgets.some(w=>visibleWidget(w)&&topWidget(w))||b._hit.capture||b._folderPicker||b._pendingRelay||undo.holds(b.webContents.id)){
     clearTimeout(topIdle);topIdle=null;
   }else if(!topIdle){
     topIdle=setTimeout(()=>{topIdle=null;if(W.deskTop===b)retireLayer('deskTop');},3000);
@@ -330,7 +333,7 @@ function updateTopIdle(){
 function syncLayers(){
   island.sync();
   const visible=S.widgets.filter(visibleWidget);
-  if(visible.some(w=>!topWidget(w))){if(!W.desk)W.desk=overlay('desk');}else retireLayer('desk');
+  if(visible.some(w=>!topWidget(w))){if(!W.desk)W.desk=overlay('desk');}else if(!W.desk||!undo.holds(W.desk.webContents.id))retireLayer('desk');
   if(visible.some(topWidget))ensureDeskTop();
   updateTopIdle();
   if(S.on.tbw&&S.tbw.some(w=>w.type!=='lyric'||S.on.tlyric)){
@@ -553,8 +556,15 @@ function startMedia() {
 }
 function onMediaLine(l) {
   let o; try { o = JSON.parse(l); } catch (_) { return; }
+  if(Object.hasOwn(o,'seek')){
+    if(seekHint&&Math.abs(o.seek-seekHint.target)<.001&&!o.accepted){
+      const sender=seekHint.sender;seekHint=null;clock=null;tl=null;
+      if(!sender.isDestroyed())sender.send('relay:feedback','播放器未接受进度跳转');
+    }
+    return;
+  }
   const m = o.media;
-  if (!m) { if (media) { media = null; mediaKey = ''; broadcast('media', null); } return; }
+  if (!m) { if (media) { media = null; mediaKey = ''; seekHint=null;clock=null; broadcast('media', null); } return; }
   m.thumbUrl = m.thumb ? pathToFileURL(m.thumb).href + '?t=' + encodeURIComponent(m.title + m.artist) : '';
   smoothMedia(m);
   media = m;
@@ -564,7 +574,7 @@ function onMediaLine(l) {
 }
 
 // 本地进度时钟：QQ 音乐等播放器的状态和时间轴更新滞后、有抖动，用自己的时钟平滑，只在明显跳变（拖动进度）时采用上报值
-let clock = null, hint = null, tl = null;
+let clock = null, hint = null, tl = null, seekHint=null;
 function smoothMedia(m) {
   const now = Date.now(), key = m.title + '|' + m.artist;
   // 播放状态以时间轴为准：QQ 音乐的播放 / 暂停状态要晚约 10 秒才更新，但时间轴每秒都在走
@@ -582,10 +592,16 @@ function smoothMedia(m) {
   const pred = clock && clock.key === key ? clock.pos + (clock.playing ? (now - clock.t) / 1000 : 0) : null;
   const fresh = m.upd > 0 && now - m.upd < 3000;
   let pos = m.pos;
-  if (hint && pred != null) pos = pred;
+  const seeking=seekHint&&seekHint.key===key&&now<=seekHint.until&&pred!=null;
+  if(seeking&&Math.abs(m.pos-pred)>1.6)pos=pred;
+  else if (hint && pred != null) pos = pred;
   else if (m.playing) {
     if (pred != null && (!fresh || Math.abs(pos - pred) < 1.5)) pos = pred;
     else if (pred == null && !fresh && m.upd > 0) pos += Math.max(0, (now - m.upd) / 1000); // 不更新时间轴的播放器
+  }
+  if(seekHint&&(!seeking||Math.abs(m.pos-pred)<=1.6)){
+    if(!seeking&&seekHint.key===key)pos=m.pos;
+    seekHint=null;
   }
   if (m.dur > 0) pos = Math.min(m.dur, Math.max(0, pos));
   clock = { key, pos, playing: m.playing, t: now };
@@ -661,17 +677,25 @@ const wxBusy=new Map();
 let weatherSource;
 async function fetchWeather(city,force){
   const old=weathers[city],src=weatherSource;
-  if(wxBusy.has(city)||(!force&&old&&Date.now()-old.at<(old.err?5:30)*60e3))return;
-  const ticket=Symbol();wxBusy.set(city,ticket);
+  if(wxBusy.has(city))return wxBusy.get(city);
+  if(!force&&old&&Date.now()-old.at<(old.err?5:30)*60e3)return old;
+  const ticket=Promise.resolve().then(async()=>{
   try{
     let r;
     try{r=await fetchCity(src,city,getJSON);}catch(e){if(DEBUG)console.log('[weather]',city,e.message);}
     if(wxBusy.get(city)!==ticket)return;
-    if(!r && old&&!old.err)return;
+    if(!r && old&&!old.err)return {...old,err:'刷新失败，已保留上次天气'};
     const value=r&&!r.notFound?r:{city,err:r?.notFound?'未找到城市「'+city+'」':'天气获取失败，稍后重试'};
-    weathers[city]={...value,q:city,at:Date.now()};broadcast('weather',weathers[city]);
+    const reading={...value,q:city,at:Date.now()};if(weatherCities().includes(city)){weathers[city]=reading;broadcast('weather',reading);}
+    return reading;
   }finally{if(wxBusy.get(city)===ticket)wxBusy.delete(city);}
+  });wxBusy.set(city,ticket);return ticket;
 }
+ipcMain.handle('weather:refresh',(e,city)=>{
+  if(!trusted(e,'cc','desk','deskTop','bar')||typeof city!=='string'||city.length>80||!city.trim())return null;
+  if(!trusted(e,'cc')&&!weatherCities().includes(city.trim()))return null;
+  return fetchWeather(city.trim(),true);
+});
 function weatherLoop(force){
   if(weatherSource!==S.settings.wxSrc){
     weatherSource=S.settings.wxSrc;wxBusy.clear();
@@ -780,6 +804,44 @@ ipcMain.on('island:configure',(e,{key,value})=>{
   }else return;
   applyState(e.sender);
 });
+function trusted(e,...roles){
+  return e.senderFrame===e.sender.mainFrame&&roles.some(k=>W[k]?.webContents===e.sender);
+}
+ipcMain.handle('edit:remove',(e,kind,arg={})=>{
+  if(!trusted(e,'desk','deskTop','cc','island')||!arg||typeof arg!=='object')return false;
+  const owner=e.sender.id;let restore;
+  const desktop=trusted(e,'desk','deskTop','cc');
+  if(kind==='widget'&&desktop){
+    restore=takeEntries(S.widgets,w=>w.id===arg.id,()=>S.widgets,w=>w.id);
+  }else if(kind==='item'&&desktop){
+    const box=()=>S.widgets.find(w=>w.id===arg.id&&['folder','organizer','launch'].includes(w.type));
+    if(box()?.items)restore=takeEntries(box().items,i=>i.p===arg.path,()=>box()?.items,i=>i.p);
+  }else if(kind==='shelf'&&trusted(e,'cc','island')){
+    const removed=S.island.shelf.splice(0);
+    if(removed.length)restore=()=>{
+      const current=S.island.shelf, paths=new Set(current.map(i=>i.p.toLowerCase()));
+      current.unshift(...removed.filter(i=>!paths.has(i.p.toLowerCase())).slice(0,Math.max(0,24-current.length)));
+    };
+  }else if(kind==='completed'){
+    restore=takeEntries(S.todos,t=>t.d,()=>S.todos);
+  }else if(kind==='history'&&trusted(e,'cc')){
+    const rows=fps.history.rows.filter(r=>arg.id===null||r.id===arg.id);
+    if(rows.length){fps.history.remove(arg.id);restore=()=>fps.history.restore(rows);sendFps();}
+  }
+  if(!restore)return false;
+  const token=undo.remember(owner,restore);applyState(null);return token;
+});
+ipcMain.handle('edit:undo',(e,token)=>{
+  if(!trusted(e,'desk','deskTop','cc','island')||!undo.restore(e.sender.id,token))return false;
+  applyState(null);sendFps();return true;
+});
+ipcMain.on('island:todos',e=>{
+  if(!trusted(e,'bar'))return;
+  if(!S.on.island||!W.island){openCC('home');return;}
+  island.noticePanel=true;island.visibility();
+  const b=W.island,open=()=>{if(W.island===b)b.webContents.send('relay:focusTodos');};
+  if(b.webContents.isLoading())b.webContents.once('did-finish-load',open);else open();
+});
 ipcMain.on('state:get', e => { e.returnValue = e.sender===W.island?.webContents?islandView(S):S; });
 ipcMain.on('state:set', (e, s) => {
   if (!s || s.v !== 1) return;
@@ -837,8 +899,15 @@ ipcMain.handle('folder:pick', async (e, token, kind) => {
     b._folderPicker = false;updateTopIdle();
   }
 });
-ipcMain.on('media:cmd', (_e, c) => {
-  if (!mediaProc || !['play', 'next', 'prev'].includes(c)) return;
+ipcMain.on('media:seek',(e,{sec,key}={})=>{
+  if(!trusted(e,'cc','desk','deskTop','island')||!mediaProc?.stdin.writable||!media||!Number.isFinite(sec)||sec<0||!(media.dur>0)||key!==mediaKey)return;
+  const target=Math.min(media.dur,Math.round(sec*1000)/1000),now=Date.now();
+  seekHint={key,target,until:now+8000,sender:e.sender};tl=null;
+  clock={key,pos:target,t:now,playing:media.playing};media={...media,pos:target,at:now};
+  mediaProc.stdin.write('seek:'+target+'\n');broadcast('media',media);
+});
+ipcMain.on('media:cmd', (e, c) => {
+  if (!trusted(e,'desk','deskTop','cc','bar','island')||!mediaProc || !['play', 'next', 'prev'].includes(c)) return;
   mediaProc.stdin.write(c + '\n');
   // 先按预期状态显示，播放器的状态上报可能晚十秒左右
   if (c === 'play' && media) { hint = { key: media.title + '|' + media.artist, playing: !media.playing, until: Date.now() + 15000 }; const m = { ...media, upd: 0 }; smoothMedia(m); media = m; broadcast('media', m); }
@@ -849,12 +918,23 @@ ipcMain.handle('lyric:bind', (_e, text) => {
   lyr.list.unshift({ src: '本地绑定', lrc: text }); lyr.idx = 0; sendLyrics(); return true;
 });
 ipcMain.handle('lyric:next', () => { if (lyr.list.length > 1) { lyr.idx = (lyr.idx + 1) % lyr.list.length; sendLyrics(); } return lyr.list.length; });
-ipcMain.on('open', (_e, p) => {
-  if (typeof p !== 'string' || !p) return;
-  if (p.startsWith('shell:')) spawn('explorer.exe', [p], { detached: true, windowsHide: false }).unref();
-  else if (p === 'ms-settings:' || p === 'ms-screenclip:') shell.openExternal(p);
-  else if (p === 'control' || p === 'calc') spawn(p + '.exe', [], { detached: true }).unref();
-  else shell.openPath(p);
+ipcMain.handle('file:action',async(e,cmd,p)=>{
+  if(!trusted(e,'desk','deskTop','cc','island')||!['open','reveal'].includes(cmd)||typeof p!=='string')return false;
+  try{
+    if(cmd==='open'){
+      if(['shell:MyComputerFolder','shell:RecycleBinFolder','shell:Downloads'].includes(p)){spawn('explorer.exe',[p],{detached:true}).unref();return true;}
+      if(['ms-settings:','ms-screenclip:'].includes(p)){await shell.openExternal(p);return true;}
+      if(['control','calc'].includes(p)){spawn(p+'.exe',[],{detached:true}).unref();return true;}
+    }
+    const file=islandState.localPath(p);
+    const known=S.island.shelf.some(i=>i.p===p)||S.widgets.some(w=>w.link?.p===p||w.items?.some(i=>i.p===p));
+    if(!file||!known)return '无效的本地路径';
+    const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+    if(!stat)return '目标文件已移动或不存在';
+    if(!require('./periph-entry').safePath(file,N,stat.isDirectory()))return '无法访问此路径';
+    if(cmd==='reveal'){shell.showItemInFolder(file);return true;}
+    return (await shell.openPath(file))||true;
+  }catch{return '无法访问目标文件';}
 });
 ipcMain.on('url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
 const { collectIcons, exportState, onIdleSweep }=require('./icon-cache');
@@ -885,13 +965,13 @@ ipcMain.handle('cfg:import', async e => {
     if (o.v !== 1 || !Array.isArray(o.widgets) || !o.settings) return false;
     const next = migrate(o);
     await refreshOrganizerIcons(next);
-    S = next;
+    undo.clear();S = next;
     imageCleanupEnabled = true;
     applyState(null);
     return true;
   } catch (_) { return false; }
 });
-ipcMain.handle('cfg:reset', () => { S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
+ipcMain.handle('cfg:reset', () => { undo.clear();S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
 function sendFps(){
   let summary;
   for(const key of ['desk','deskTop','cc','island']){

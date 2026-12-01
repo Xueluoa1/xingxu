@@ -10,6 +10,7 @@ function updateDynamic(){
   const y=LIVE.sys;
   const sv={cpu:[y.cpu,Math.round(y.cpu)+'%'],mem:[y.mem,Math.round(y.mem)+'%'],disk:[y.disk,Math.round(y.disk)+'%'],net:[Math.min(100,y.down/1048576*10),'↓'+fmtRate(y.down)]};
   for(const k in sv){qa(`[data-k=${k}]`).forEach(e=>e.textContent=sv[k][1]);qa(`[data-k=${k}b]`).forEach(e=>e.style.width=sv[k][0]+'%')}
+  qa('[data-a=net]').forEach(e=>e.title='↑ '+fmtRate(y.up)+'/s · ↓ '+fmtRate(y.down)+'/s');
   updateMedia();updateWeather();updateFpsWidgets();
 }
 function updateMedia(){
@@ -29,6 +30,7 @@ function tickProgress(){
 function updateWeather(){
   L.querySelectorAll('.wg[data-t=weather]').forEach(el=>{
     const g=S.widgets.find(o=>o.id===el.dataset.id),w=wxFor(g),q=s=>el.querySelector(s);
+    const details=q('[data-k=wxd]');if(w?.err){details.dataset.a='retryWeather';details.title='点击重试';}else{delete details.dataset.a;details.title='';}
     if(!w||w.err||w.temp==null){q('[data-k=wxe]').textContent='';q('[data-k=wxt]').textContent='—';q('[data-k=wxdays]').textContent='';}
     if(!w){q('[data-k=wxd]').textContent=cityOf(g)?'正在获取天气…':'请在设置中选择城市';return}
     if(w.err){q('[data-k=wxd]').textContent=w.err;return}

@@ -138,3 +138,18 @@ body:has(#folderStage:not([hidden])) #toast{pointer-events:none}
 .folder-item-menu button{text-align:left;padding:7px 12px}
 #folderStage.closing .folder-panel>*:is(header,footer,.folder-grid,.folder-item-menu){pointer-events:none}
 @media(prefers-reduced-motion:reduce){.folder-face.has-cover .folder-label{transition:none}}
+
+.widget-tools{margin-left:auto;display:inline-flex;gap:4px;opacity:0}
+.wg:hover .widget-tools,.wg:focus-within .widget-tools{opacity:1}
+.widget-tools button,#aliasBox button{background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;border:none;border-radius:5px;padding:1px 6px;cursor:pointer}
+[data-seek],[data-a=retryWeather],[data-a=net]{cursor:pointer}
+[data-seek]{touch-action:none}
+[data-a=todoText]{min-width:0;flex:1}
+[data-a=todoText] input{width:100%;font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--ac)}
+.box-item.insert-before{box-shadow:inset 3px 0 var(--ac)}.box-item.insert-after{box-shadow:inset -3px 0 var(--ac)}
+body.dock-drag{background:rgba(0,0,0,.01)}
+body.dock-remove .wg:has(.tile.dragging){outline:2px dashed #ef6669}
+body.dock-remove .tile.dragging:after{content:'松手移除';position:absolute;inset:auto 1px 1px;background:#b63440;color:white;border-radius:4px;font-size:10px;text-align:center}
+#aliasBox{position:fixed;z-index:1000;top:50%;left:50%;transform:translate(-50%,-50%);padding:16px;display:flex;align-items:end;gap:6px;background:#302e3a;color:#fff;border-radius:12px}
+#aliasBox input{display:block;margin-top:6px;padding:5px 8px}
+#toast button{pointer-events:auto}

@@ -114,6 +114,16 @@ class History {
     const row=round.snapshot(),file=path.join(this.dir,row.id+'.json');
     fs.writeFileSync(file+'.tmp',JSON.stringify(row),{flag:'wx'});fs.renameSync(file+'.tmp',file);this.load();
   }
+  restore(rows){
+    this.assertDirectory();
+    for(const row of rows){
+      if(this.rows.some(r=>r.id===row.id))continue;
+      const dest=path.join(this.dir,row.id+'.json'),tmp=dest+'.'+randomUUID()+'.tmp';
+      if(fs.lstatSync(dest,{throwIfNoEntry:false}))continue;
+      fs.writeFileSync(tmp,JSON.stringify(row),{flag:'wx'});fs.renameSync(tmp,dest);
+    }
+    this.load();
+  }
   remove(id){
     this.assertDirectory();
     for(const r of this.rows)if(id===null || r.id===id)fs.unlinkSync(path.join(this.dir,r.id+'.json'));

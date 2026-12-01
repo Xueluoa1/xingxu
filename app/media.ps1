@@ -63,7 +63,18 @@ while ($true) {
     while ($pend.Contains("`n")) {
       $i = $pend.IndexOf("`n"); $cmd = $pend.Substring(0, $i).Trim(); $pend = $pend.Substring($i + 1)
       $ses = $mgr.GetCurrentSession()
-      if ($ses) {
+      if ($cmd -match '^seek:([0-9]+(?:\.[0-9]+)?)$') {
+        $sec = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture)
+        $ok = $false
+        try {
+          $tl = if ($ses) { $ses.GetTimelineProperties() }
+          if ($tl -and $sec -ge 0 -and $sec -le ($tl.EndTime - $tl.StartTime).TotalSeconds) {
+            $ok = Await ($ses.TryChangePlaybackPositionAsync([int64](($tl.StartTime.TotalSeconds + $sec) * 10000000))) ([bool])
+          }
+        } catch { $ok = $false }
+        [Console]::Out.WriteLine((@{seek=$sec; accepted=($ok -eq $true)} | ConvertTo-Json -Compress))
+        [Console]::Out.Flush()
+      } elseif ($ses) {
         switch ($cmd) {
           # 部分播放器（如 QQ 音乐）会忽略 TogglePlayPause，但响应明确的 Play / Pause
           'play' {
@@ -88,7 +99,7 @@ while ($true) {
       $o.media = [ordered]@{
         title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; app = $ses.SourceAppUserModelId
         playing = ($pb.PlaybackStatus -eq 'Playing')
-        pos = $tl.Position.TotalSeconds; dur = ($tl.EndTime - $tl.StartTime).TotalSeconds
+        pos = ($tl.Position - $tl.StartTime).TotalSeconds; dur = ($tl.EndTime - $tl.StartTime).TotalSeconds
         upd = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()
         thumb = $thumb
       }

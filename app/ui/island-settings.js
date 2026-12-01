@@ -41,7 +41,8 @@ function pageIsland(){
     '<div style="display:flex;gap:8px;margin-top:12px">'+btn('reset','<i class="i">&#xE777;</i> 恢复灵动岛默认设置')+btn('clear','清空中转站暂存（'+s.shelf.length+' 项）')+'</div>';
 }
 async function islandSettingAction(key){
-  if(key==='reset'||key==='clear'){X.islandConfig(key);toast(IC.check,key==='reset'?'已恢复灵动岛默认设置，中转文件已保留':'已清空暂存引用');return;}
+  if(key==='clear'){await removeWithUndo('shelf',{},'已清空中转站');return;}
+  if(key==='reset'){X.islandConfig(key);toast(IC.check,key==='reset'?'已恢复灵动岛默认设置，中转文件已保留':'已清空暂存引用');return;}
   if(key==='refresh'||key==='monitor'){const msg=await X.island(key);if(msg)toast(IC.check,esc(msg));return;}
   const k={center:'offset',global:'preset',ac:'ac',bg:'bg',r:'r'}[key];if(!k)return;
   applyKey('island.'+k,key==='center'?0:null);renderPage();
