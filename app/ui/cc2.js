@@ -91,6 +91,6 @@ function pageSettings(){const st=S.settings;
 }
 function renderPage(){
   const P=$('#page');
-  P.innerHTML={home:pageHome,widgets:pageWidgets,taskbar:pageTaskbar,tbw:pageTbw,music:pageMusic,fps:pageFps,settings:pageSettings}[page]();
+  P.innerHTML={home:pageHome,island:pageIsland,widgets:pageWidgets,taskbar:pageTaskbar,tbw:pageTbw,music:pageMusic,fps:pageFps,settings:pageSettings}[page]();
   liveTick();updateFpsPage();
 }

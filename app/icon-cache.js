@@ -29,6 +29,7 @@ function migrateIcon(src){
   return bytes.length>=8&&bytes.readBigUInt64BE()===0x89504e470d0a1a0an?storePng(bytes):'';
 }
 function* iconItems(state){
+  yield* state.island?.shelf||[];
   for(const w of state.widgets||[]){
     if(w.type==='photo'&&w.link)yield w.link;
     if(['folder','organizer','launch'].includes(w.type))yield* w.items||[];

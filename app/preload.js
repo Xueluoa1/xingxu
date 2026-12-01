@@ -4,6 +4,10 @@ const on = ch => cb => ipcRenderer.on(ch, (_e, d) => cb(d));
 contextBridge.exposeInMainWorld('xx', {
   role,
   debug: !!process.env.XX_DEBUG,
+  island:(cmd,arg)=>ipcRenderer.invoke('island:action',cmd,arg),
+  islandConfig:(key,value)=>ipcRenderer.send('island:configure',{key,value}),
+  islandGet:()=>ipcRenderer.sendSync('island:get'),onIsland:on('island:live'),onIslandStatus:on('island:status'),
+  islandDrag:paths=>ipcRenderer.send('island:drag',paths),islandOffset:phase=>ipcRenderer.send('island:offset',phase),
   getState: () => ipcRenderer.sendSync('state:get'),
   setState: s => ipcRenderer.send('state:set', s),
   setWidgetGeometry: data => ipcRenderer.send('widget:geometry', data),

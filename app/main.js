@@ -40,6 +40,8 @@ if (process.argv.includes('--restore-taskbar')) {
 }
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
+const islandState=require('./island-state');
+let island;
 let N = null; // native，在 ready 后加载
 const W = {}; // desk / deskTop / bar / cc
 let S = null, tray = null;
@@ -54,7 +56,8 @@ function defState() {
   const t = (type, zone, width) => ({ id: uid(), type, zone, width: width || 0, form: type === 'lyric' ? 'lyric' : 'icon-text', tc: '', bo: 0, font: 'Microsoft YaHei UI' });
   return {
     v: 1,
-    on: { widgets: true, tb: false, tbw: true, dlyric: true, tlyric: true },
+    island:islandState.settings({},validPresets),
+    on: { island:false, widgets: true, tb: false, tbw: true, dlyric: true, tlyric: true },
     preset: 'classic',
     widgets: [
       w('clock', R, 24, 310, 140),
@@ -86,6 +89,8 @@ const TB_PRESET = require('./ui/taskbar-presets');
 const TB_STYLE_MAP = { neu: 'classic', mono: 'dark', indigo: 'sand' };
 const validPresets = new Set([...Object.keys(TB_PRESET), 'neu', 'mono']);
 function migrate(o) {
+  o.on.island=o.on.island===true;
+  o.island=islandState.settings(o.island||{},validPresets);
   if (!validPresets.has(o.preset)) o.preset = 'sand';
   for (const w of o.widgets || []) {
     if (w?.s?.preset != null && !validPresets.has(w.s.preset)) w.s.preset = 'sand';
@@ -153,16 +158,24 @@ function saveState() {
   saveTimer = setTimeout(flushState, 400);
 }
 
+function islandView(s){
+  return {preset:s.preset,island:s.island,todos:s.todos,settings:{city:s.settings.city},ly:{offset:s.ly.offset}};
+}
 function broadcast(ch, data, exceptWc) {
-  for (const k in W) { const b = W[k]; if (b && !b.isDestroyed() && b.webContents !== exceptWc) b.webContents.send(ch, data); }
+  for(const [role,b] of Object.entries(W)){
+    if(!b||b.isDestroyed()||b.webContents===exceptWc)continue;
+    if(role==='island'&&(ch==='media'||ch==='lyrics')&&!S.island.music)continue;
+    b.webContents.send(ch,role==='island'&&ch==='state'?islandView(data):data);
+  }
 }
 // 壁纸副本：玻璃风格插件用它绘制磨砂背景（透明窗口无法直接模糊真实桌面）
 // 来源优先级：Wallpaper Engine 当前壁纸（按插件所在显示器）> 系统壁纸
-let wall = { key: '', url: '' }, wallBusy = false;
+const walls=new Map();
+let wallBusy=false;
 const VID_EXT = /\.(mp4|webm|mkv|avi|mov|wmv|gif)$/i;
 // 读取 Wallpaper Engine 配置，返回插件所在显示器正在使用的壁纸文件
 let weExe = '', weAt = 0;
-function wallpaperEngineFile() {
+function wallpaperEngineFile(d) {
   if (Date.now() - weAt > 30e3) { weAt = Date.now(); try { weExe = N.processPath(['wallpaper32.exe', 'wallpaper64.exe']); } catch (_) { weExe = ''; } }
   if (!weExe) return '';
   let cfg;
@@ -171,7 +184,7 @@ function wallpaperEngineFile() {
   const u = users.includes(os.userInfo().username) ? os.userInfo().username : users[0];
   const sel = u && cfg[u].general.wallpaperconfig.selectedwallpapers;
   if (!sel) return '';
-  const d = deskDisplay(), c = screen.dipToScreenPoint({ x: d.bounds.x + d.bounds.width / 2, y: d.bounds.y + d.bounds.height / 2 });
+  const c = screen.dipToScreenPoint({ x: d.bounds.x + d.bounds.width / 2, y: d.bounds.y + d.bounds.height / 2 });
   const m = N.monitorIds(c.x, c.y);
   if (!m) return '';
   const keys = [...m.ids, m.dev].map(k => k.replace(/\\/g, '/'));
@@ -189,8 +202,8 @@ function stillOf(file) {
   }
   return file;
 }
-let wallN=0,wallTimer=null,wallGeneration=0;
-async function makeWallImage(src){
+let wallTimer=null,wallGeneration=0;
+async function makeWallImage(src,id,slot){
   const video=VID_EXT.test(src);
   let img;
   try{img=await nativeImage.createThumbnailFromPath(path.normalize(src),{width:960,height:540});}catch{}
@@ -198,35 +211,45 @@ async function makeWallImage(src){
   if(!img||img.isEmpty())return '';
   const {width,height}=img.getSize(),scale=Math.min(1,960/width,540/height);
   if(scale<1)img=img.resize({width:Math.max(1,Math.floor(width*scale)),height:Math.max(1,Math.floor(height*scale)),quality:'good'});
-  const dst=path.join(TMP,'wall'+(++wallN%2)+'.jpg');
+  const dst=path.join(TMP,'wall-'+id+'-'+slot+'.jpg');
   fs.writeFileSync(dst,img.toJPEG(85));return dst;
 }
+let wallDemand='';
 function updateWallpaperDemand(){
-  const needed=S.settings.frost!==false&&!S.settings.frostImg&&S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&['glass','glass2','amber'].includes(w.s.preset||S.preset));
-  if(needed&&!wallTimer){wallTimer=setInterval(syncWallpaper,10000);syncWallpaper();}
-  if(!needed&&wallTimer){
-    clearInterval(wallTimer);wallTimer=null;wallGeneration++;
-    wall={key:'',url:''};broadcast('env',env());
+  const wanted=new Set(),glass=p=>['glass','glass2','amber'].includes(p);
+  if(S.settings.frost!==false&&!S.settings.frostImg){
+    if(S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&glass(w.s.preset||S.preset)))wanted.add(deskDisplay().id);
+    if(S.on.island&&!S.island.bg&&glass(S.island.preset||S.preset))wanted.add(islandDisplay().id);
   }
+  const key=[...wanted].sort().join(',');
+  if(key===wallDemand)return;
+  wallDemand=key;wallGeneration++;
+  for(const id of walls.keys())if(!wanted.has(id))walls.delete(id);
+  for(const id of wanted)if(!walls.has(id))walls.set(id,{key:'',url:'',slot:0});
+  if(!wanted.size){clearInterval(wallTimer);wallTimer=null;}
+  else{wallTimer??=setInterval(syncWallpaper,10000);syncWallpaper();}
+  broadcast('env',env());island?.send();
 }
-function syncWallpaper() {
-  if (!wallTimer||wallBusy) return;
+async function syncWallpaper(){
+  if(!wallTimer||wallBusy)return;
+  wallBusy=true;
   const generation=wallGeneration;
-  let src = '';
-  try { const we = wallpaperEngineFile(); if (we) src = stillOf(we); } catch (_) {}
-  if (!src || !fs.existsSync(src)) { try { src = N.wallpaperPath(); } catch (_) {} }
-  if (!src || !fs.existsSync(src)) src = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
-  if (!fs.existsSync(src)) { if (wall.url) { wall = { key: '', url: '' }; broadcast('env', env()); } return; }
-  const stat=fs.statSync(src,{throwIfNoEntry:false});if(!stat)return;
-  const key = src + '|' + stat.mtimeMs;
-  if (key === wall.key) return;
-  if (DEBUG) console.log('[wall]', src);
-  wallBusy = true;
-  makeWallImage(src).then(dst => {
-    if(generation!==wallGeneration)return;
-    if (dst) { wall = { key, url: pathToFileURL(dst).href + '?v=' + Date.now() }; broadcast('env', env()); }
-    else wall.key = key; // 取不到图就不再反复尝试
-  }).catch(() => { if(generation===wallGeneration)wall.key=key; }).finally(() => { wallBusy=false;if(generation!==wallGeneration)syncWallpaper(); });
+  try{
+    for(const [id,wall] of walls){
+      const d=screen.getAllDisplays().find(d=>d.id===id);if(!d)continue;
+      let src='';
+      try{const we=wallpaperEngineFile(d);if(we)src=stillOf(we);}catch{}
+      if(!src||!fs.existsSync(src))src=N.wallpaperPath()||'';
+      if(!src||!fs.existsSync(src))src=path.join(app.getPath('appData'),'Microsoft','Windows','Themes','TranscodedWallpaper');
+      const stat=fs.statSync(src,{throwIfNoEntry:false}),key=stat?src+'|'+stat.mtimeMs:'';
+      if(key===wall.key)continue;
+      const slot=1-wall.slot,dst=stat?await makeWallImage(src,id,slot):'';
+      if(generation!==wallGeneration)break;
+      Object.assign(wall,{key,slot,url:dst?pathToFileURL(dst).href+'?v='+Date.now():''});
+      broadcast('env',env());island?.send();
+    }
+  }catch(e){if(DEBUG)console.warn('[wall]',e.message);}
+  finally{wallBusy=false;if(generation!==wallGeneration)syncWallpaper();}
 }
 /* ---------------- 显示器：桌面插件与任务栏挂件可分别放在主屏或扩展屏 ---------------- */
 // 设置值为 'primary' 或显示器 id；所选显示器断开时回到主屏
@@ -236,6 +259,7 @@ function displayFor(key) {
 }
 const deskDisplay = () => displayFor(S && S.settings.deskDisp);
 const barDisplay = () => displayFor(S && S.settings.tbwDisp);
+const islandDisplay=()=>S.island.display==='follow'?deskDisplay():displayFor(S.island.display);
 function displayList() {
   const p = screen.getPrimaryDisplay().id;
   let n = 0;
@@ -250,7 +274,7 @@ function screenHz(d){
 function env() {
   const d = deskDisplay();
   const displays=displayList(),hz=displays.find(x=>x.id===(d.id===screen.getPrimaryDisplay().id?'primary':String(d.id)))?.hz||60;
-  return { version: VERSION, hz, paused:fullscreen.desk, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: wall.url, tb: tbResult, displays, deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
+  return { version: VERSION, hz, paused:fullscreen.desk, wa: d.workArea, bounds: d.bounds, sysLight: tbc.systemLight(), wall: walls.get(d.id)?.url||'', tb: tbResult, displays, deskDisp: d.id === screen.getPrimaryDisplay().id ? 'primary' : String(d.id) };
 }
 // 工作区变化只更新窗口，桌面层按当前可用空间显示已保存的布局。
 let deskKey = '';
@@ -272,7 +296,7 @@ function placeDesk() {
   for (const k of ['desk', 'deskTop']) { const b = W[k]; if (b && !b.isDestroyed()) fitDesktopLayer(b, wa); }
   broadcast('env', env());
   if (W.desk && !W.desk.isDestroyed()) N.pinToDesktop(W.desk);
-  if (changed) { wall.key='';wallGeneration++;syncWallpaper(); }
+  if (changed) { updateWallpaperDemand(); }
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -304,6 +328,7 @@ function updateTopIdle(){
   }
 }
 function syncLayers(){
+  island.sync();
   const visible=S.widgets.filter(visibleWidget);
   if(visible.some(w=>!topWidget(w))){if(!W.desk)W.desk=overlay('desk');}else retireLayer('desk');
   if(visible.some(topWidget))ensureDeskTop();
@@ -406,7 +431,7 @@ function dismissFolder(b) {
 }
 function hitLoop() {
   const pt = screen.getCursorScreenPoint();
-  for (const k of ['desk', 'deskTop', 'bar']) {
+  for (const k of ['desk', 'deskTop', 'bar', 'island']) {
     const b = W[k]; if (!b || b.isDestroyed() || !b.isVisible()) continue;
     const bb = b.getBounds(), x = pt.x - bb.x, y = pt.y - bb.y, h = b._hit;
     const inside = x >= 0 && y >= 0 && x < bb.width && y < bb.height;
@@ -454,6 +479,7 @@ function placeBar() {
 const fullscreen = { desk: false, bar: false };
 function isFull(d) { const sb = screen.dipToScreenRect(null, d.bounds); return !!(S.settings.fullpause && N.foregroundFullscreen({ left: sb.x, top: sb.y, right: sb.x + sb.width, bottom: sb.y + sb.height })); }
 function fullLoop() {
+  island.checkFull();
   const fd = isFull(deskDisplay()), fb = isFull(barDisplay());
   if (fb !== fullscreen.bar) { fullscreen.bar = fb; placeBar(); }
   syncTopVisibility(fd);
@@ -495,7 +521,7 @@ function sysLoop() {
 let media = null, mediaProc = null, mediaKey = '';
 let ccPage='home',mediaRetry=null;
 function needsMedia(){
-  return !quitting && (S.widgets.some(w=>visibleWidget(w)&&(w.type==='music'||w.type==='lyrics')) ||
+  return !quitting && (S.on.island&&S.island.music || S.widgets.some(w=>visibleWidget(w)&&(w.type==='music'||w.type==='lyrics')) ||
     S.on.tbw&&S.on.tlyric&&S.tbw.some(w=>w.type==='lyric') ||
     W.cc?.isVisible()&&!W.cc.isMinimized()&&['home','music'].includes(ccPage));
 }
@@ -534,7 +560,7 @@ function onMediaLine(l) {
   media = m;
   broadcast('media', m);
   const key = m.title + '|' + m.artist;
-  if (key !== mediaKey) { mediaKey = key; findLyrics(m); }
+  if (key !== mediaKey) { if(S.on.island&&S.island.music&&S.island.trackAlerts)island.notice({kind:'track',title:m.title,artist:m.artist,cover:m.thumbUrl},3200); mediaKey = key; findLyrics(m); }
 }
 
 // 本地进度时钟：QQ 音乐等播放器的状态和时间轴更新滞后、有抖动，用自己的时钟平滑，只在明显跳变（拖动进度）时采用上报值
@@ -711,6 +737,7 @@ function buildTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开控制中心', click: () => openCC() },
     { type: 'separator' },
+    { label: '显示灵动岛', type:'checkbox', checked:S.on.island, click:()=>toggle('island') },
     { label: '显示桌面插件', type: 'checkbox', checked: S.on.widgets, click: () => toggle('widgets') },
     { label: '任务栏美化', type: 'checkbox', checked: S.on.tb, click: () => toggle('tb') },
     { label: '任务栏挂件', type: 'checkbox', checked: S.on.tbw, click: () => toggle('tbw') },
@@ -734,13 +761,26 @@ function applyState(fromWc) {
 }
 function shortcuts() {
   const reg = (acc, fn) => { try { globalShortcut.register(acc, fn); } catch (_) {} };
+  reg('Alt+Shift+I',()=>toggle('island'));
   reg('Alt+Shift+D', () => toggle('widgets'));
   reg('Alt+Shift+T', () => toggle('tb'));
   reg('Alt+Shift+L', () => { const w = S.widgets.find(x => x.type === 'lyrics'); if (w) { w.lock = !w.lock; applyState(null); } });
 }
 
 /* ---------------- IPC ---------------- */
-ipcMain.on('state:get', e => { e.returnValue = S; });
+function resetIsland(){ S.island={...islandState.defIsland(),shelf:S.island.shelf};S.on.island=true;applyState(null); }
+ipcMain.on('island:configure',(e,{key,value})=>{
+  if(e.sender!==W.cc?.webContents)return;
+  if(key==='reset'){resetIsland();return;}
+  if(key==='clear'){S.island.shelf=[];applyState(null);return;}
+  if(key==='enabled')S.on.island=value===true;
+  else if(Object.hasOwn(S.island,key)&&!['shelf','timer'].includes(key)){
+    const clean=islandState.settings({...S.island,[key]:value},validPresets);
+    S.island[key]=clean[key];
+  }else return;
+  applyState(e.sender);
+});
+ipcMain.on('state:get', e => { e.returnValue = e.sender===W.island?.webContents?islandView(S):S; });
 ipcMain.on('state:set', (e, s) => {
   if (!s || s.v !== 1) return;
   // 其他窗口可能仍持有拖动前的快照。已有插件的位置只由桌面拖动更新。
@@ -749,7 +789,10 @@ ipcMain.on('state:set', (e, s) => {
     const saved = positions.get(w.id);
     if (saved) { w.x = saved.x; w.y = saved.y; }
   }
+  const owned=S.island;
+  s.on.island=S.on.island;
   S = migrate(s);
+  S.island=owned;
   applyState(e.sender);
 });
 ipcMain.on('widget:geometry', (e, { id, x, y, w, h }) => {
@@ -762,7 +805,10 @@ ipcMain.on('widget:geometry', (e, { id, x, y, w, h }) => {
   flushState();
   broadcast('state', S);
 });
-ipcMain.on('env:get', e => { e.returnValue = { ...env(), media, lyrics:lyricsPayload(), weathers }; });
+ipcMain.on('env:get', e => {
+  if(e.sender===W.island?.webContents){e.returnValue={...env(),media:S.island.music?media:null,lyrics:S.island.music?lyricsPayload():null,weathers};return;}
+  e.returnValue = { ...env(), media, lyrics:lyricsPayload(), weathers };
+});
 ipcMain.on('relay', (e, { to, ch, data }) => {
   if (to === 'main') { if (ch === 'cc') openCC(data);
     if (ch === 'focusFolder' && e.sender === W.deskTop?.webContents && S.on.widgets && !fullscreen.desk && S.widgets.some(w => w.type === 'folder' && w.id === data && w.vis)) W.deskTop.focus();
@@ -848,9 +894,9 @@ ipcMain.handle('cfg:import', async e => {
 ipcMain.handle('cfg:reset', () => { S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
 function sendFps(){
   let summary;
-  for(const key of ['desk','deskTop','cc']){
+  for(const key of ['desk','deskTop','cc','island']){
     const b=W[key];if(!b||b.isDestroyed())continue;
-    if(key==='cc'&&b.isVisible()&&!b.isMinimized()||(S.on.widgets&&key!=='cc'&&S.widgets.some(w=>w.vis&&w.type==='fps'&&!!w.top===(key==='deskTop'))))
+    if(key==='island'||key==='cc'&&b.isVisible()&&!b.isMinimized()||(S.on.widgets&&key!=='cc'&&S.widgets.some(w=>w.vis&&w.type==='fps'&&!!w.top===(key==='deskTop'))))
       b.webContents.send('fps',key==='cc'&&fps.page?fps.snapshot(true):(summary??=fps.snapshot()));
   }
 }
@@ -876,6 +922,10 @@ app.whenReady().then(async () => {
   fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk,saveState);
 
 
+  island=new (require('./island'))({windows:W,state:()=>S,native:N,
+    display:islandDisplay, wallpaper:()=>S.settings.frost===false?'':S.settings.frostImg||walls.get(islandDisplay().id)?.url||'',
+    configure:(key,value)=>{if(key==='reset')resetIsland();else if(key==='settings')openCC('island');else if(key==='hide')toggle('island');else{S.island[key]=value;applyState(null);}},
+    changed:()=>{saveState();broadcast('state',S);},fit:fitDesktopLayer});
   shortcuts();
 
   applyState(null);
@@ -890,11 +940,11 @@ app.whenReady().then(async () => {
   weatherLoop(true);
   // 调试：按脚本改状态（仅 XX_DEBUG 且指定 XX_DRIVE 时）
   if (DEBUG && process.env.XX_DRIVE) require(process.env.XX_DRIVE)({ get S() { return S; }, applyState, tbc });
-  const onDisplays = () => { deskKey = deskKey && 'x'; placeDesk(); placeBar(); healTaskbar(); };
+  const onDisplays = () => { updateWallpaperDemand();island.place();island.checkFull(); deskKey = deskKey && 'x'; placeDesk(); placeBar(); healTaskbar(); };
   screen.on('display-metrics-changed', (_e, _d, m) => { if (m.some(x => x === 'bounds' || x === 'scaleFactor' || x === 'rotation')) onDisplays(); else { placeDesk(); placeBar(); } });
   screen.on('display-added', onDisplays);
   screen.on('display-removed', onDisplays);
-  powerMonitor.on('resume', healTaskbar);
+  powerMonitor.on('resume', ()=>{healTaskbar();island.finishTimer();island.checkFull();});
   powerMonitor.on('unlock-screen', healTaskbar);
 });
 if (DEBUG) {
@@ -910,6 +960,7 @@ app.on('before-quit', e => {
   Promise.allSettled([fps?.close(),ttb.pendingShellLaunch?.done]).then(()=>{cleanupDone=true;app.quit();});
 });
 app.on('will-quit', () => {
+  island?.stop();
   globalShortcut.unregisterAll();
   flushState();
   try { if (mediaProc) mediaProc.kill(); } catch (_) {}

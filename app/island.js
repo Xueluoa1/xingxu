@@ -1,0 +1,185 @@
+const {app,BrowserWindow,ipcMain,screen,shell,nativeImage,Menu}=require('electron');
+const path=require('path'),fs=require('fs'),{fileURLToPath}=require('url');
+const {PeriphBridge}=require('./periph-bridge');
+const {bounds,localPath,limit,modes}=require('./island-state');
+const {iconEntry}=require('./file-icons'),{cached}=require('./icon-cache');
+function available(p){
+  if(!localPath(p))return false;
+  try{const st=fs.statSync(p);return st.isFile()||st.isDirectory();}catch{return false;}
+}
+class Island{
+  constructor({windows,state,display,native,changed,fit,wallpaper,configure}){
+    this.serial=0;this.W=windows;this.state=state;this.display=display;this.native=native;this.changed=changed;this.fit=fit;this.wallpaper=wallpaper;this.configure=configure;
+    this.bridge=new PeriphBridge(native,()=>{this.send();this.W.cc?.webContents.send('island:status',this.status());},(kind,device)=>{
+      if(!this.cfg.alerts)return false;
+      return this.notice({kind,device},4000);
+    },undefined,path.join(app.getPath('userData'),'island-low.json'));
+    ipcMain.handle('island:action',(e,cmd,arg)=>{
+      if(this.owns(e))return this.action(cmd,arg);
+      if(e.sender===this.W.cc?.webContents&&e.senderFrame===e.sender.mainFrame){
+        if(cmd==='status')return this.status();
+        if(cmd==='refresh'||cmd==='monitor')return this.action(cmd);
+      }
+      return false;
+    });
+    ipcMain.on('island:drag',(e,paths)=>{if(this.owns(e))this.drag(e,paths);});
+    ipcMain.on('island:offset',(e,phase)=>{if(this.owns(e))this.move(phase);});
+    ipcMain.on('island:get',e=>{e.returnValue=this.owns(e)?this.snapshot():null;});
+  }
+  get cfg(){return this.state().island;}
+  get win(){return this.W.island;}
+  owns(e){return !!this.win&&e.sender===this.win.webContents&&e.senderFrame===e.sender.mainFrame;}
+  status(){const p=this.bridge.state;return {installed:p.installed,online:p.online,canCollect:p.canCollect,collecting:p.collecting};}
+  snapshot(){
+    const d=this.display().bounds,b=this.win?.getBounds()||d;
+    return {peripherals:this.bridge.state,full:!!this.full,notice:this.card||null,wall:this.wallpaper(),
+      screen:{x:b.x-d.x,y:b.y-d.y,width:d.width,height:d.height}};
+  }
+  send(){if(this.win&&!this.win.isDestroyed())this.win.webContents.send('island:live',this.snapshot());}
+  sync(){
+    if(!this.state().on.island){this.stop();return;}
+    if(!this.win){
+      const b=new BrowserWindow({...bounds(this.display().bounds,this.cfg),show:false,frame:false,transparent:true,
+        focusable:false,alwaysOnTop:true,skipTaskbar:true,hasShadow:false,resizable:false,fullscreenable:false,maximizable:false,minimizable:false,movable:false,
+        webPreferences:{preload:path.join(__dirname,'preload.js'),spellcheck:false}});
+      this.W.island=b;b._hit={rects:[],capture:false};b._ignore=true;b.setIgnoreMouseEvents(true,{forward:true});
+      b.setAlwaysOnTop(true,'screen-saver');
+      b.on('blur',()=>{if(!b.isDestroyed())b.setFocusable(false);});
+      b.on('closed',()=>{if(this.win===b){this.W.island=null;this.release();}});
+      b.once('ready-to-show',()=>{if(this.win===b){b._ready=true;this.visibility();this.send();}});
+      b.loadFile(path.join(__dirname,'ui/island.html'),{query:{role:'island'}}).catch(()=>{if(this.win===b)this.stop();});
+      this.bridge.start();
+      if(this.bridge.state.installed){const msg=this.native.batteryUpdatedMessage();if(msg)b.hookWindowMessage(msg,()=>this.bridge.schedule());}
+    }
+    const enabled=n=>n.kind==='track'?this.cfg.music&&this.cfg.trackAlerts:n.kind==='timer'?this.cfg.timerAlerts:this.cfg.alerts;
+    if(this.queue)this.queue=this.queue.filter(([n])=>enabled(n));
+    if(this.card&&!enabled(this.card))this.endNotice();
+    this.place();this.checkFull();this.armTimer();
+  }
+  release(){
+    this.bridge.stop();clearTimeout(this.cardTimeout);clearTimeout(this.alarm);
+    this.noticePanel=false;this.queue=[];this.card=this.full=this.dragOrigin=this.deadline=null;this.generation=(this.generation||0)+1;
+  }
+  stop(){if(!this.win)return;const b=this.win;this.W.island=null;this.release();b.destroy();}
+  place(){if(!this.win)return;this.fit(this.win,bounds(this.display().bounds,this.cfg));this.send();}
+  checkFull(){
+    if(!this.win)return;
+    const d=this.display(),r=screen.dipToScreenRect(null,d.bounds);
+    const full=this.cfg.fullscreen!=='show'&&this.native.islandFullscreen({left:r.x,top:r.y,right:r.x+r.width,bottom:r.y+r.height});
+    if(this.full!==full){this.full=full;this.send();}
+    this.visibility();
+  }
+  visibility(){
+    const b=this.win;if(!b?._ready)return;
+    const show=!this.full||!!this.card||this.noticePanel||this.cfg.fullscreen==='mini';
+    if(show&&!b.isVisible())b.showInactive();else if(!show&&b.isVisible())b.hide();
+  }
+  notice(data,ms){
+    if(!this.win)return;
+    // 低电量和计时完成优先保留；同时到达的外设提醒依次显示。
+    if(this.card&&data.kind!=='track'&&data.kind!=='timer'){
+      this.queue??=[];if(this.queue.length>=24)return false;
+      this.queue.push([data,ms]);return true;
+    }
+    if(this.card&&this.card.kind!=='track'&&data.kind==='track')return;
+    clearTimeout(this.cardTimeout);this.card={...data,id:++this.serial,until:Date.now()+ms};this.remaining=null;this.send();this.visibility();
+    this.cardTimeout=setTimeout(()=>this.endNotice(),ms);
+    return true;
+  }
+  endNotice(){
+    clearTimeout(this.cardTimeout);this.card=null;this.remaining=null;
+    const next=this.queue?.shift();
+    if(next)this.notice(...next);else{this.send();this.visibility();}
+  }
+  holdNotice(id,hold){
+    if(!this.card||id!==this.card.id)return;
+    if(hold&&this.remaining==null){
+      this.remaining=Math.max(1,this.card.until-Date.now());clearTimeout(this.cardTimeout);
+    }else if(!hold&&this.remaining!=null){
+      this.card.until=Date.now()+this.remaining;this.cardTimeout=setTimeout(()=>this.endNotice(),this.remaining);this.remaining=null;
+    }
+  }
+  menu(){
+    const option=(key,value,label)=>({label,type:'radio',checked:this.cfg[key]===value,click:()=>this.configure(key,value)});
+    Menu.buildFromTemplate([
+      ...[['top','顶部'],['left','左侧'],['right','右侧']].map(([v,l])=>option('edge',v,l)),
+      {type:'separator'},option('form','capsule','常驻胶囊'),option('form','strip','贴边呼吸条'),{type:'separator'},
+      ...[['settings','打开灵动岛设置…'],['reset','恢复默认设置'],['hide','隐藏灵动岛']].map(([k,label])=>({label,click:()=>this.configure(k)}))
+    ]).popup({window:this.win});
+  }
+  armTimer(){
+    const end=this.cfg.timer?.end||0;if(end===this.deadline)return;
+    clearTimeout(this.alarm);this.deadline=end;
+    if(end)this.alarm=setTimeout(()=>this.finishTimer(),Math.max(0,Math.min(86400000,end-Date.now())));
+  }
+  finishTimer(){
+    const t=this.cfg.timer;if(!this.win||!t?.end)return;
+    if(t.end>Date.now()){this.deadline=null;this.armTimer();return;}
+    this.cfg.timer=null;this.deadline=null;this.changed();if(this.cfg.timerAlerts)this.notice({kind:'timer',minutes:t.minutes},4000);
+  }
+  move(phase){
+    const d=this.display().bounds,side=this.cfg.edge!=='top',pt=screen.getCursorScreenPoint(),pos=side?pt.y:pt.x;
+    if(phase==='begin'){this.dragOrigin={pos,offset:this.cfg.offset};return;}
+    if(!this.dragOrigin)return;
+    if(phase==='end'){this.dragOrigin=null;this.changed();return;}
+    if(phase!=='update')return;
+    const range=side?d.height:d.width;
+    if(range>0){this.cfg.offset=limit(this.dragOrigin.offset+100*(pos-this.dragOrigin.pos)/range,-45,45);this.place();}
+  }
+  async add(paths){
+    if(!Array.isArray(paths))return 0;
+    const b=this.win, generation=this.generation, list=this.cfg.shelf;
+    let count=0;
+    for(const value of paths.slice(0,24)){
+      const p=localPath(value),has=()=>list.some(i=>i.p.toLowerCase()===p.toLowerCase());
+      if(list.length>=24)break;
+      if(!p||has()||!available(p))continue;
+      let icon={};try{icon=await iconEntry(p);}catch{}
+      if(this.win!==b||this.generation!==generation||this.cfg.shelf!==list)break;
+      if(list.length>=24||has())continue;
+      list.push({p,n:path.basename(p)||p,...icon});count++;
+    }
+    if(count)this.changed();return count;
+  }
+  drag(event,paths){
+    if(!Array.isArray(paths))return;
+    const chosen=this.cfg.shelf.filter(i=>paths.slice(0,24).includes(i.p)&&available(i.p));
+    if(!chosen.length)return;
+    const src=chosen[0].icon48||chosen[0].icon;
+    try{const icon=cached(src)?nativeImage.createFromPath(fileURLToPath(src)):nativeImage.createFromPath(path.join(__dirname,'logo.png'));
+      const files=chosen.map(i=>i.p);event.sender.startDrag({file:files[0],files,icon:icon.resize({width:32,height:32})});
+    }catch{}
+  }
+  async action(cmd,arg){
+    const cfg=this.cfg,s=this.state();
+    switch(cmd){
+      case 'menu':this.menu();return true;
+      case 'notice-hover':this.holdNotice(arg?.id,arg?.hold===true);return true;
+      case 'notice-open':if(this.card?.id===arg){this.noticePanel=true;this.endNotice();}return true;
+      case 'panel-closed':this.noticePanel=false;this.visibility();return true;
+      case 'focus':this.win.setFocusable(arg===true);if(arg===true)this.win.focus();return true;
+      case 'shelf-add':return this.add(arg);
+      case 'shelf-remove':cfg.shelf=cfg.shelf.filter(i=>i.p!==arg);break;
+      case 'shelf-clear':cfg.shelf=[];break;
+      case 'open':return cfg.shelf.some(i=>i.p===arg)&&available(arg)?(await shell.openPath(arg))||true:'文件已移动或删除';
+      case 'compact':if(!modes.includes(arg)||!cfg.contents.includes(arg))return false;cfg.compact=arg;break;
+      case 'todo-add':if(typeof arg!=='string'||!arg.trim())return false;s.todos.push({t:arg.trim().slice(0,256),d:false});break;
+      case 'todo-toggle':{
+        if(!Number.isInteger(arg?.i)||arg.i<0||arg.i>=s.todos.length)return false;
+        const item=s.todos[arg.i];if(item.t!==arg.t)return false;
+        item.d=!item.d;break;
+      }
+      case 'timer-toggle':{
+        const t=cfg.timer;if(!t)return false;
+        if(t.end){if(t.end<=Date.now()){this.finishTimer();return true;}cfg.timer={minutes:t.minutes,left:Math.ceil((t.end-Date.now())/1000)};}
+        else cfg.timer={minutes:t.minutes,end:Date.now()+t.left*1000};
+        this.armTimer();break;
+      }
+      case 'timer':if(arg===0)cfg.timer=null;else if(Number.isInteger(arg)&&arg>=1&&arg<=1440)cfg.timer={minutes:arg,end:Date.now()+arg*60000};else return false;this.armTimer();break;
+      case 'panel':case 'refresh':case 'monitor':return this.bridge.action(cmd==='monitor'?'open':cmd);
+      default:return false;
+    }
+    this.changed();return true;
+  }
+}
+module.exports=Island;

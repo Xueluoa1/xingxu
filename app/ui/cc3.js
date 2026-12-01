@@ -4,6 +4,9 @@ function setP(path,v){const ks=path.split('.'),l=ks.pop();ks.reduce((o,k)=>o[k]?
 const curW=()=>S.widgets.find(x=>x.id===selW),curT=()=>S.tbw.find(x=>x.id===selT);
 function setDir(w,v){w.s.dir=v;if((v==='v'&&w.w>w.h)||(v==='h'&&w.h>w.w)){const t=w.w;w.w=Math.max(80,w.h);w.h=Math.max(70,t)}}
 function applyKey(k,v){
+  if(k==='on.island'||k.startsWith('island.')){
+    setP(k,v);X.islandConfig(k==='on.island'?'enabled':k.slice(7),v);return;
+  }
   if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose','fpsMode','fpsDisp'].includes(f))w[f]=v;else w.s[f]=v}
   else if(k.startsWith('t.'))curT()[k.slice(2)]=v;
   else setP(k,v);
@@ -38,10 +41,17 @@ P.addEventListener('focusout',ev=>{if(ev.target.dataset.city)ev.target.nextEleme
 P.addEventListener('mousedown',ev=>{const b=ev.target.closest('.csug b');if(!b)return;ev.preventDefault();cityPick(b.parentElement.previousElementSibling,b.textContent)});
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
+  if(x=q('[data-island]')){await islandSettingAction(x.dataset.island);return;}
+  if(x=q('[data-imode]')){
+    const k=x.dataset.imode,old=S.island.contents;
+    const list=old.includes(k)?old.filter(v=>v!==k):[...old,k];
+    if(!list.length){toast(IC.warn,'请至少保留一项胶囊内容');return;}
+    applyKey('island.contents',list);renderPage();return;
+  }
   if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');if(k==='on.tb')setTimeout(renderPage,600);return}
   if(x=q('.seg b')){const k=x.parentElement.dataset.seg;let v=x.dataset.v;if(k==='clock.h24')v=v==='true';if(k==='tb.fill'&&v!==S.tb.fill)S.tb.op=v==='clear'?0:60;applyKey(k,v);renderPage();if(k==='w.fit'&&v==='cover'&&curW().s.img)openCrop(curW());return}
   if(x=q('[data-ck]')){const k=x.dataset.ck;applyKey(k,!getP(k));renderPage();return}
-  if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='global'){S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
+  if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='island'){applyKey('island.preset',v);renderPage();return;}if(x.dataset.pre==='global'){S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
   if(x=q('[data-tbs]')){const st=x.dataset.tbs;S.tb.style=st;Object.assign(S.tb,TB_PRESET[st]);S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-pal]')){S.tb.c1=x.dataset.pal;S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-add]')){const t=x.dataset.add,d=WTYPES[t];
@@ -136,7 +146,7 @@ window.onLive=k=>{
   if(k==='fps'||k==='env')updateFpsPage();
   if(k==='media'){const m=LIVE.media,nk=m?m.title+'|'+m.artist+'|'+m.playing+'|'+m.thumbUrl:'';if(nk!==mKey){mKey=nk;if(page==='home'||page==='music')rerender()}}
   if(k==='lyrics'&&page==='music')rerender();
-  if(k==='env'&&(page==='taskbar'||page==='tbw'||page==='home'||page==='widgets'))rerender();
+  if(k==='env'&&(page==='taskbar'||page==='tbw'||page==='home'||page==='widgets'||page==='island'))rerender();
 };
 X.onState(s=>{S=s;applyTheme();rerender()});
 X.on('go',p=>go(p));

@@ -74,7 +74,8 @@ class FpsMonitor{
       this.autoElevate=s.settings.fpsAutoElevate;
       if(Date.now()-this.checked>30000)this.check();
       const widgets=s.on.widgets?s.widgets.filter(w=>w.type==='fps'&&w.vis&&(!this.paused()||w.top)):[];
-      const needsGame=record||this.page||widgets.some(w=>!['display','foreground'].includes(w.fpsMode));
+      const island=s.on.island&&s.island;
+      const needsGame=!!(island&&(island.contents.includes('fps')||island.fullscreen==='mini'))||record||this.page||widgets.some(w=>!['display','foreground'].includes(w.fpsMode));
       const needsFront=widgets.some(w=>w.fpsMode==='foreground');
       const allowed=this.group==='group'||!!this.helper;
       const front=(allowed||s.settings.fpsAutoElevate)&&(needsGame||needsFront)?N.foregroundProcess():null,kind=classify(front);

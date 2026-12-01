@@ -1,5 +1,5 @@
 /* =================== 控制中心 =================== */
-const NAV=[['home','','概览'],['widgets','','桌面插件'],['taskbar','','任务栏美化'],['tbw','','任务栏挂件'],['music','','音乐歌词'],['fps','\uE7FC','帧率监控'],['settings','','设置']];
+const NAV=[['home','','概览'],['widgets','','桌面插件'],['island','\uE91F','灵动岛'],['taskbar','','任务栏美化'],['tbw','','任务栏挂件'],['music','','音乐歌词'],['fps','\uE7FC','帧率监控'],['settings','','设置']];
 let page='home',selW=null,selT=null;
 function renderNav(){$('#nav').innerHTML=NAV.map(([k,ic,n])=>`<a data-go="${k}" class="${page===k?'on':''}"><i class="i">${ic}</i>${n}</a>`).join('')+`<div class="slogan">让桌面有光，<br>让旋律被看见。</div>`}
 function go(p){p=p||'home';const [pg,id]=p.split(':');page=NAV.some(n=>n[0]===pg)?pg:'home';

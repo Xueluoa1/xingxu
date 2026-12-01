@@ -283,4 +283,54 @@ function networkCounters(){
   }finally{freeMibTable(ptr[0]);}
 }
 
-module.exports = { networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
+// 屏幕中央的实际顶层窗口也能识别在另一显示器操作时仍铺满本屏的视频。
+const windowAt=user32.func('HWND __stdcall WindowFromPoint(POINT pt)');
+const rootOf=user32.func('HWND __stdcall GetAncestor(HWND h,uint flags)');
+function islandFullscreen(r){
+  const hit=windowAt({x:Math.floor((r.left+r.right)/2),y:Math.floor((r.top+r.bottom)/2)});
+  if(!hit)return false;
+  const h=rootOf(hit,2);if(!h)return false;
+  const pid=[0];GetWindowThreadProcessId(h,pid);
+  if(pid[0]===process.pid||['Progman','WorkerW','Shell_TrayWnd','Shell_SecondaryTrayWnd'].includes(className(h)))return false;
+  const frame={};if(DwmGetWindowAttribute(h,9,frame,16)!==0&&!GetWindowRect(h,frame))return false;
+  return frame.left<=r.left&&frame.top<=r.top&&frame.right>=r.right&&frame.bottom>=r.bottom;
+}
+function batteryUpdatedMessage(){return RegisterWindowMessageW('DeviceBatteryBridge_Updated');}
+const fileAttributes=appModel.func('uint32 __stdcall GetFileAttributesW(str16)');
+const regGetString=koffi.load('advapi32.dll').func('long __stdcall RegGetValueW(intptr,str16,str16,uint32,void *,_Out_ uint16_t *,_Inout_ uint32_t *)');
+function batteryInstallInfo(){
+  const key='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DeviceBatteryViewer';
+  function value(name){
+    const buf=new Uint16Array(32768),bytes=[buf.byteLength];
+    const result=regGetString(-2147483647,key,name,6,null,buf,bytes); // HKCU，REG_SZ / REG_EXPAND_SZ
+    return result===0?String.fromCharCode(...buf.subarray(0,Math.max(0,bytes[0]/2-1))):'';
+  }
+  return {location:value('InstallLocation'),uninstall:value('UninstallString')};
+}
+const createJob=appModel.func('intptr __stdcall CreateJobObjectW(void *,str16)');
+const setJobInfo=appModel.func('bool __stdcall SetInformationJobObject(intptr,int,void *,uint32)');
+const assignJob=appModel.func('bool __stdcall AssignProcessToJobObject(intptr,intptr)');
+// 单文件发行包可能启动解包后的子进程。最后一个 job 句柄关闭时，一并回收本次采集的后代。
+function collectorJob(pid){
+  if(!pid)return null;
+  const process=OpenProcess(0x101,false,pid); // SET_QUOTA | TERMINATE
+  if(!process)return null;
+  let job=createJob(null,null);
+  try{
+    if(!job)return null;
+    const limits=Buffer.alloc(koffi.sizeof('uintptr')===8?144:112);
+    limits.writeUInt32LE(0x2000,16); // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if(!setJobInfo(job,9,limits,limits.length)||!assignJob(job,process)){CloseHandle(job);return null;}
+    return ()=>{if(job){CloseHandle(job);job=0;}};
+  }finally{CloseHandle(process);}
+}
+function batteryMessage(action){
+  const window=FindWindowW('DeviceBatteryTrayWnd',null);
+  if(action==='probe')return !!window;
+  const name=action==='open'?'DeviceBatteryTray_OpenUI':action==='refresh'?'DeviceBatteryTray_RefreshNow':null;
+  if(!window||!name)return false;
+  const msg=RegisterWindowMessageW(name);
+  return !!msg&&!!PostMessageW(window,msg,0,0);
+}
+
+module.exports = { islandFullscreen, batteryUpdatedMessage, batteryMessage, fileAttributes, batteryInstallInfo, collectorJob, networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
