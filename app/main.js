@@ -82,8 +82,14 @@ let _u = Date.now(); function uid() { return 'k' + (_u++).toString(36); }
 // 已删除的任务栏挂件类型（音乐状态、快捷按钮）从旧配置中移除
 const TBW_REMOVED = ['music', 'quick'];
 // 任务栏已不支持的样式 / 填充方式，换成最接近的（TranslucentTB 在 Win11 上"模糊"与亚克力效果相同）
-const TB_STYLE_MAP = { neu: 'classic', mono: 'dark' };
+const TB_PRESET = require('./ui/taskbar-presets');
+const TB_STYLE_MAP = { neu: 'classic', mono: 'dark', indigo: 'sand' };
+const validPresets = new Set([...Object.keys(TB_PRESET), 'neu', 'mono']);
 function migrate(o) {
+  if (!validPresets.has(o.preset)) o.preset = 'sand';
+  for (const w of o.widgets || []) {
+    if (w?.s?.preset != null && !validPresets.has(w.s.preset)) w.s.preset = 'sand';
+  }
   o.settings ||= {};
   if(!['cma','openmeteo','wttr'].includes(o.settings.wxSrc))o.settings.wxSrc='cma';
   o.settings.fpsDisp ??= 'follow';
@@ -92,7 +98,10 @@ function migrate(o) {
   if (Array.isArray(o.tbw)) o.tbw = o.tbw.filter(w => w && !TBW_REMOVED.includes(w.type));
   if (o.tb) {
     if (o.tb.fill === 'blur') o.tb.fill = 'translucent';
-    if (TB_STYLE_MAP[o.tb.style]) o.tb.style = TB_STYLE_MAP[o.tb.style];
+    const style = o.tb.style;
+    const mapped = Object.hasOwn(TB_STYLE_MAP, style) ? TB_STYLE_MAP[style] : style;
+    o.tb.style = Object.hasOwn(TB_PRESET, mapped) ? mapped : 'sand';
+    if (o.tb.style === 'sand' && style !== 'sand') Object.assign(o.tb, TB_PRESET.sand);
   }
   return o;
 }
@@ -193,7 +202,7 @@ async function makeWallImage(src){
   fs.writeFileSync(dst,img.toJPEG(85));return dst;
 }
 function updateWallpaperDemand(){
-  const needed=S.settings.frost!==false&&!S.settings.frostImg&&S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&['glass','glass2'].includes(w.s.preset||S.preset));
+  const needed=S.settings.frost!==false&&!S.settings.frostImg&&S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&['glass','glass2','amber'].includes(w.s.preset||S.preset));
   if(needed&&!wallTimer){wallTimer=setInterval(syncWallpaper,10000);syncWallpaper();}
   if(!needed&&wallTimer){
     clearInterval(wallTimer);wallTimer=null;wallGeneration++;

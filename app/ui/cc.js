@@ -7,7 +7,7 @@ function go(p){p=p||'home';const [pg,id]=p.split(':');page=NAV.some(n=>n[0]===pg
 $('#nav').addEventListener('click',ev=>{const a=ev.target.closest('[data-go]');if(a)go(a.dataset.go)});
 document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>X.win(b.dataset.act));
 // 控制中心外观始终跟随全局样式预设
-const CC_CLASS={classic:'th-light',neu:'th-light th-neu',dark:'',glass:'th-glassy th-g1',glass2:'th-light th-glassy th-g2',minimal:'th-light th-minimal',indigo:'th-light th-indigo',mono:'th-light th-mono'};
+const CC_CLASS={classic:'th-light',neu:'th-light th-neu',dark:'',glass:'th-glassy th-g1',glass2:'th-light th-glassy th-g2',amber:'th-glassy th-amber',gold:'th-gold',aurora:'th-aurora',jade:'th-jade',sand:'th-light th-sand',minimal:'th-light th-minimal',mono:'th-light th-mono'};
 const CC_ALL=[...new Set(Object.values(CC_CLASS).join(' ').split(' ').filter(Boolean))];
 function applyTheme(){const cc=$('#cc');cc.classList.remove(...CC_ALL);(CC_CLASS[S.preset]||'').split(' ').filter(Boolean).forEach(c=>cc.classList.add(c))}
 
@@ -25,7 +25,13 @@ const sel=(k,opts,v)=>`<select data-sel="${k}">${opts.map(o=>Array.isArray(o)?o:
 const set=(ic,lab,sub,ctl)=>`<div class="set">${ic?`<i class="i ii">${ic}</i>`:''}<div class="lab">${lab}${sub?`<small>${sub}</small>`:''}</div>${ctl}</div>`;
 const presetCards=(k,v)=>`<div class="grid g4">${Object.entries(PRESETS).map(([p,n])=>`<div class="pcard ${p===v?'on':''}" data-pre="${k}" data-v="${p}"><div class="pv"><div class="p-${p}"><i class="i">&#xE823;</i>&nbsp;12:30</div></div>${n}</div>`).join('')}</div>`;
 const cover=(m,cls='')=>`<div class="cover ${cls}" style="background:${m&&m.thumbUrl?`center/cover url(&quot;${m.thumbUrl}&quot;)`:'linear-gradient(135deg,#ff6b9a,#6c5ce7 60%,#2ec5ff)'}">${m&&m.thumbUrl?'':'<i class="i">&#xEC4F;</i>'}</div>`;
-const TB_NAMES={classic:['经典','浅灰实底，接近系统风格'],glass:['玻璃','深色亚克力半透明'],glass2:['玻璃2','浅色亚克力半透明'],dark:['深色','深色纯色，适配深色壁纸'],minimal:['素白','纯白实底'],indigo:['靛蓝','靛蓝纯色']};
+const TB_NAMES={
+  classic:['经典','浅灰实底，接近系统风格'],glass:['玻璃','深色亚克力半透明'],glass2:['玻璃2','浅色亚克力半透明'],
+  amber:['茶珀','烟熏暖茶亚克力半透明'],dark:['深色','深色纯色，适配深色壁纸'],gold:['流金','黑曜暗金亚克力半透明'],
+  aurora:['极光','深空夜蓝亚克力半透明'],jade:['青岚','松烟深青亚克力半透明'],sand:['暖砂','燕麦暖白亚克力半透明'],
+  minimal:['素白','纯白实底']
+};
+const TB_STYLE=p=>p==='neu'?'classic':p==='mono'?'dark':p;
 
 function pageHome(){
   const vis=S.widgets.filter(w=>w.vis).length,m=LIVE.media;

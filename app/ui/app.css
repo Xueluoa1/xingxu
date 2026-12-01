@@ -5,13 +5,16 @@ html,body{background:transparent!important}
 /* 透明窗口里 backdrop-filter 只能模糊页面自身内容，玻璃磨砂改用壁纸副本 .frost 实现 */
 .wg{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 /* 背景不透明度同时控制壁纸副本、填充图片与玻璃高光；插件内容单独绘制。 */
-.wg:is(.p-glass,.p-glass2):not([data-t=photo]){--glass-opacity:var(--op,1)}
-.wg:is(.p-glass,.p-glass2):not([data-t=photo]) > :is(.frost,.wimg),
-.wg:is(.p-glass,.p-glass2):not([data-t=photo])::before,
-.wg:is(.p-glass,.p-glass2):not([data-t=photo])::after{opacity:var(--glass-opacity)}
+.wg:is(.p-glass,.p-glass2,.p-amber):not([data-t=photo]){--glass-opacity:var(--op,1)}
+.wg:is(.p-glass,.p-glass2,.p-amber):not([data-t=photo]) > :is(.frost,.wimg),
+.wg:is(.p-glass,.p-glass2,.p-amber):not([data-t=photo])::before,
+.wg:is(.p-glass,.p-glass2,.p-amber):not([data-t=photo])::after{opacity:var(--glass-opacity)}
 .frost{position:absolute;inset:0;z-index:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .frost i{position:absolute;background-size:cover;background-position:center;filter:blur(7px) saturate(1.5) brightness(1.04);transform:translateZ(0)}
 .frost.g2 i{filter:blur(16px) saturate(1.5) brightness(1.2)}
+.frost.g3 i{filter:blur(14px) saturate(1.4) brightness(.82)}
+/* 壁纸副本盖在插件背景上，在其上重绘茶色遮罩；透明度由父层统一控制。 */
+.frost.g3::after{content:"";position:absolute;inset:0;background:linear-gradient(155deg,rgba(50,37,29,.66),rgba(26,20,17,.76))}
 .wg .in{z-index:2}
 .tile .g.img{background:transparent!important;box-shadow:none!important}
 .tile .g.img img{width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.25))}

@@ -45,13 +45,14 @@ function placeImg(w,im,width=w.w,height=w.h){
 function placeFrost(w,e,{x,y}=visiblePosition(w)){
   // 动态壁纸软件无法被读取：用户指定了磨砂背景图片时优先使用它
   const src=S.settings.frostImg||ENV.wall;
-  const p=effPreset(w),on=(p==='glass'||p==='glass2')&&src&&S.settings.frost!==false&&!w.s.img&&w.type!=='photo';
+  const p=effPreset(w),on=['glass','glass2','amber'].includes(p)&&src&&S.settings.frost!==false&&!w.s.img&&w.type!=='photo';
   let f=e.querySelector(':scope>.frost');
   if(!on){if(f)f.remove();return}
   if(!f){f=document.createElement('div');f.className='frost';f.innerHTML='<i></i>';e.prepend(f)}
   const i=f.firstChild;i.style.backgroundImage=`url("${src}")`;i.style.backgroundSize='cover';i.style.backgroundPosition='center';
   Object.assign(i.style,{left:-(x+ox())+'px',top:-(y+oy())+'px',width:ENV.bounds.width+'px',height:ENV.bounds.height+'px'});
-  f.classList.toggle('g2',p==='glass2')}
+  f.classList.toggle('g2',p==='glass2');
+  f.classList.toggle('g3',p==='amber')}
 function styleWidget(w,e){
   e=e||L.querySelector(`.wg[data-id="${w.id}"]`);if(!e)return;
   const p=effPreset(w);
@@ -77,7 +78,7 @@ function styleWidgetLayers(w,e,pos){
     im.style.backgroundImage=`url("${w.s.img}")`;im.style.setProperty('--dim',(w.s.imgDim??25)/100);placeImg(w,im)}
   else if(im)im.remove();
   placeFrost(w,e,pos);
-  if(w.type==='lyrics'){const lt=LIGHT_PRESETS.includes(p);e.style.setProperty('--lc',lyC(lt));e.style.setProperty('--lh',S.ly.hc||LY_HI[p]||lyH(lt));e.style.opacity=S.ly.op/100}
+  if(w.type==='lyrics'){const lt=LIGHT_PRESETS.includes(p);e.style.setProperty('--lc',lyC(lt));e.style.setProperty('--lh',lyH(lt,p));e.style.opacity=S.ly.op/100}
 }
 const dockItems=w=>w.type==='sysentry'?SYS_ITEMS.map(k=>({k})):(w.items||[]);
 function dockHTML(w){

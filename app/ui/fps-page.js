@@ -69,7 +69,7 @@ function updateFpsPage(){
   const gameValue=g&&!fpsSelected?`<div class="fps-reading"><strong>${Math.round(g.fps)}</strong> FPS <span>${rate(g.ms)} ms</span></div>`:'';
   replaceFps($('#fps-now'),title?`<div class="fps-tools"><div class="fps-identity">${fpsIcon(row?.icon)}<div><b>${esc(title)}</b><small>${state} · ${elapsed(row?.duration)}</small></div></div>${!fpsSelected&&f.recording?fpsButton('end','结束本局记录'):''}</div>${gameValue}`:'');
   replaceFps($('#fps-stats'),fpsStats(row));
-  drawFpsPlot(fpsSelected?row:g?r:null);
+  drawFpsPlot(row);
 }
 function drawFpsPlot(row){
   const plot=$('#fps-plot'),svg=plot.querySelector('svg'),pts=row?.points||[];

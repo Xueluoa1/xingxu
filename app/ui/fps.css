@@ -19,6 +19,8 @@
 .fps-legend{display:flex;gap:16px;font-size:12px;margin-top:12px}
 .fps-legend span::before{display:inline-block;content:"";width:18px;margin-right:5px;vertical-align:middle;border-top:2px solid var(--brand)}
 #cc{--fps-low:#f8b955}#cc.th-light{--fps-low:#965400}
+#cc.th-gold{--fps-low:#67e8f9}
+#cc.th-sand{--fps-low:#2b7a69}
 .fps-legend span+span::before{border-top:2px dashed var(--fps-low)}
 #fps-plot .fps-low{stroke:var(--fps-low);stroke-width:2;stroke-dasharray:5 3}
 #fps-stats{border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);padding-top:8px}

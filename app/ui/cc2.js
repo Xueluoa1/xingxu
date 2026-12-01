@@ -42,6 +42,7 @@ function pageTbw(){const w=S.tbw.find(x=>x.id===selT);
   return h;
 }
 function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
+  const lyricPreset=S.widgets.find(w=>w.type==='lyrics')?.s.preset||S.preset,light=LIGHT_PRESETS.includes(lyricPreset);
   return `<h2>音乐歌词</h2>
   <div class="card np">${cover(m,m&&m.playing?'spin':'')}
     <div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):''}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div>
@@ -59,7 +60,7 @@ function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
     ${set('','显示模式','',seg('ly.mode',{full:'完整歌词',double:'双行',single:'单行'},L_.mode))}
     ${set('','对齐','',seg('ly.align',{left:'左对齐',center:'居中'},L_.align))}
     ${set('','字号','',rng('ly.fs',L_.fs,11,34,'px'))}
-    ${set('','歌词颜色','普通行 / 当前行',col('ly.c',lyC(false))+' '+col('ly.hc',lyH(false))+(L_.c||L_.hc?` <button class="btn sm" data-b="lyAuto">自动</button>`:''))}
+    ${set('','歌词颜色','普通行 / 当前行',col('ly.c',lyC(light))+' '+col('ly.hc',lyH(light,lyricPreset))+(L_.c||L_.hc?` <button class="btn sm" data-b="lyAuto">自动</button>`:''))}
     ${set('','透明度','',rng('ly.op',L_.op,20,100,'%'))}
     ${set('','置顶显示','显示在所有窗口之上',sw('ly.top',L_.top))}
   </div>

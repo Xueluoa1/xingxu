@@ -1,15 +1,9 @@
 /* =================== 公共：常量、工具、状态与实时数据 =================== */
 const $=s=>document.querySelector(s);
 const X=window.xx;
-const PRESETS={classic:'经典',neu:'拟态',glass:'玻璃',glass2:'玻璃2',dark:'深色',minimal:'素白',indigo:'靛蓝',mono:'墨白'};
-const PRESET_AC={classic:'#6c5ce7',neu:'#7c83db',glass:'#a99bff',glass2:'#3fbf7f',dark:'#8b7bff',minimal:'#22c55e',indigo:'#c7d2fe',mono:'#111111'};
-const PRESET_R={classic:14,neu:26,glass:18,glass2:18,dark:14,minimal:22,indigo:16,mono:10};
-// 任务栏：系统只支持纯色或系统半透明；浅色会切换为系统浅色任务栏
-// 任务栏样式：TranslucentTB 每种状态只能是一种颜色 + 一种效果（纯色 / 亚克力 / 全透明），
-// 拟态柔光、渐变无法实现，墨白与深色在任务栏上完全相同，因此只保留下面这些
-const TB_PRESET={classic:{fill:'solid',c1:'#e9e9f2'},glass:{fill:'translucent',c1:'#2b2840',op:55},glass2:{fill:'translucent',c1:'#f6f8fa',op:68},dark:{fill:'solid',c1:'#111116'},minimal:{fill:'solid',c1:'#ffffff'},indigo:{fill:'solid',c1:'#3730a3'}};
-// 全局样式 → 任务栏样式（任务栏不支持的样式用最接近的代替）
-const TB_STYLE=p=>TB_PRESET[p]?p:({neu:'classic',mono:'dark'})[p]||'classic';
+const PRESETS={classic:'经典',neu:'拟态',glass:'玻璃',glass2:'玻璃2',amber:'茶珀',dark:'深色',gold:'流金',aurora:'极光',jade:'青岚',sand:'暖砂',minimal:'素白',mono:'墨白'};
+const PRESET_AC={classic:'#6c5ce7',neu:'#7c83db',glass:'#a99bff',glass2:'#3fbf7f',amber:'#f09256',dark:'#8b7bff',gold:'#e8b963',aurora:'#22d3ee',jade:'#6ec49a',sand:'#c87a28',minimal:'#22c55e',mono:'#111111'};
+const PRESET_R={classic:14,neu:26,glass:18,glass2:18,amber:18,dark:14,gold:14,aurora:12,jade:16,sand:20,minimal:22,mono:10};
 const FONTS=['Microsoft YaHei UI','SimSun','KaiTi','FangSong','Segoe UI','Consolas'];
 const WTYPES={
   clock:{n:'时间与日期',ic:'',c:'#6c5ce7',d:'当前时间、日期、星期',w:300,h:140},
@@ -54,10 +48,10 @@ const lum=h=>{const v=parseInt(h.slice(1),16);return((v>>16)*.299+(v>>8&255)*.58
 const CREDIT=/^(作词|作曲|编曲|词|曲|制作人?|监制|混音|母带|和声|录音|吉他|贝斯|鼓|键盘|弦乐|出品|发行|OP|SP|Lyrics?|Composer|Arranger|Producer)\s*[:：]/i;
 function parseLrc(t){const out=[];String(t||'').split(/\r?\n/).forEach(l=>{const m=[...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];const tx=l.replace(/\[[^\]]*\]/g,'').trim();m.forEach(x=>out.push({t:+x[1]*60+ +x[2],x:tx}))});return out.filter(o=>o.x&&!CREDIT.test(o.x)).sort((a,b)=>a.t-b.t)}
 function effPreset(w){return w.s.preset||S.preset}
-const LIGHT_PRESETS=['classic','glass2','minimal','mono','neu'];
-const LY_HI={neu:'#5d64c9',minimal:'#111111',indigo:'#fde68a',mono:'#000000'};
+const LIGHT_PRESETS=['classic','glass2','sand','minimal','mono','neu'];
+const LY_HI={neu:'#5d64c9',amber:'#ffb37e',gold:'#f5c26b',aurora:'#38bdf8',jade:'#8ce0b5',sand:'#b8651b',minimal:'#111111',mono:'#000000'};
 function lyC(light){return S.ly.c||(light?'#2e3238':'#ffffff')}
-function lyH(light){return S.ly.hc||(light?'#0f8a4c':'#f5c26b')}
+function lyH(light,preset){return S.ly.hc||LY_HI[preset]||(light?'#0f8a4c':'#f5c26b')}
 const newStyle=()=>({preset:null,op:80,ac:null,bg:null,font:'Microsoft YaHei UI',fs:100,r:null});
 function fmtRate(b){if(b<1024)return Math.round(b)+'B';if(b<1048576)return (b/1024).toFixed(b<10240?1:0)+'K';return (b/1048576).toFixed(1)+'M'}
 

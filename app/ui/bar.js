@@ -11,7 +11,7 @@ function render(){
   if(S.on.tbw)S.tbw.forEach(w=>{
     if(w.type==='lyric'&&!S.on.tlyric)return;
     const e=document.createElement('div');e.className='tw';e.dataset.id=w.id;e.dataset.t=w.type;
-    e.style.setProperty('--tc',twColor(w));e.style.setProperty('--bo',w.bo/100);e.style.setProperty('--tf',`"${w.font}"`);e.style.setProperty('--hc',lyH(tbLight()));
+    e.style.setProperty('--tc',twColor(w));e.style.setProperty('--bo',w.bo/100);e.style.setProperty('--tf',`"${w.font}"`);e.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null));
     if(w.width)e.style.width=w.width+'px';
     const ic=`<i class="i">${TWTYPES[w.type].ic}</i>`,f=w.form;let h='';
     switch(w.type){
