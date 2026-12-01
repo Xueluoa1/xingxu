@@ -58,18 +58,23 @@ function fmtRate(b){if(b<1024)return Math.round(b)+'B';if(b<1048576)return (b/10
 /* ---- 状态：主进程持有，各窗口修改后提交，再由主进程广播给其他窗口 ---- */
 let S=X.getState(),ENV=X.env();
 const save=()=>X.setState(S);
+let undoPending=0,toastEpoch=0;
+function clearToasts(){toastEpoch++;$('#toast')?.replaceChildren();}
 function toast(ic,msg,action){
   let host=$('#toast');if(!host){host=document.createElement('div');host.id='toast';(X.role==='island'?$('#island'):document.body).append(host);}
   const row=document.createElement('div');row.innerHTML='<i class="i">'+ic+'</i><span>'+msg+'</span>';
   if(action){const button=document.createElement('button');button.type='button';button.textContent='撤销';
     button.onclick=e=>{e.stopPropagation();button.disabled=true;action();remove();};row.append(button);}
-  function remove(){row.remove();if(typeof reportHit==='function')reportHit();}
+  function remove(){if(!row.isConnected)return;row.remove();if(typeof reportHit==='function')reportHit();window.onToastChange?.();}
   host.append(row);if(typeof reportHit==='function')reportHit();
   setTimeout(remove,action?5000:2600);
 }
 async function removeWithUndo(kind,arg,msg){
-  const token=await X.remove(kind,arg);
-  if(token)toast(IC.del,msg,async()=>{if(!await X.undo(token))toast(IC.warn,'撤销时间已结束');});
+  const epoch=toastEpoch;undoPending++;
+  try{
+    const token=await X.remove(kind,arg);
+    if(token&&epoch===toastEpoch)toast(IC.del,msg,async()=>{if(!await X.undo(token))toast(IC.warn,'撤销时间已结束');});
+  }finally{undoPending--;window.onToastChange?.();}
 }
 async function fileAction(p,reveal=false){
   const result=await (reveal?X.reveal(p):X.open(p));

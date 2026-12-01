@@ -103,9 +103,10 @@ function inspectFpsPoint(plot,fraction){
   const p=pts.reduce((best,p)=>Math.abs(p.t-t)<Math.abs(best.t-t)?p:best);
   const cx=x(p.t),line=plot.querySelector('.cross');line.setAttribute('d',`M${cx} 20V152`);const cursor=line.parentElement;cursor.setAttribute('visibility','visible');
   [...cursor.querySelectorAll('circle')].forEach((dot,i)=>{dot.setAttribute('cx',cx);dot.setAttribute('cy',plotData.y(i?(p.low??p.min):p.fps));});
-  const tip=plot.querySelector('output');tip.hidden=false;
-  tip.style.left=Math.min(plot.clientWidth-tip.offsetWidth,Math.max(0,cx/700*plot.clientWidth-58))+'px';
+  const tip=plot.querySelector('output');
   tip.textContent=`${elapsed(p.t)}${p.weight>1?' – '+elapsed(p.end):''}   平均 ${rate(p.fps)} FPS\n1% Low ${rate(p.low??p.min)} FPS\n最低 ${rate(p.min)}  ·  最高 ${rate(p.max)}\n帧耗时 ${rate(p.ms)} ms`;
+  tip.hidden=false;
+  tip.style.left=clamp(cx/700*plot.clientWidth-58,0,Math.max(0,plot.clientWidth-tip.offsetWidth))+'px';
 }
 document.addEventListener('pointermove',ev=>{
   const plot=ev.target.closest('#fps-plot');

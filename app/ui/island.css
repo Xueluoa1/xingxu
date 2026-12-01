@@ -190,3 +190,5 @@ footer{gap:6px}footer small{flex:1}footer button{padding:0 6px;height:18px;font-
 #clearDone{align-self:flex-end;color:var(--sub)}
 #toast{position:absolute;bottom:8px;right:10px;z-index:5}#toast>div{border-radius:10px;background:var(--ink);color:var(--feedback-text);padding:3px 8px;font-size:11px}#toast button{margin-left:6px;text-decoration:underline}
 [data-seek]{cursor:pointer;touch-action:none}
+
+#island:not([data-state=expanded]) #toast{display:none}

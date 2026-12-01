@@ -25,15 +25,38 @@ function visiblePosition(w) {
   const y = w.y < 0 || w.y > height - 30 ? clamp(w.y, 0, Math.max(0, height - w.h)) : w.y;
   return { x, y };
 }
-function renderWidgets(){
+function editingWidget(){
+  const field=document.activeElement;
+  return $('#aliasBox')?.dataset.widget || (L.contains(field)&&field.matches('input,textarea')?field.closest('.wg')?.dataset.id:null);
+}
+function finishWidgetEdit(){
+  const editing=editingWidget();
+  for(const el of L.querySelectorAll('.wg[data-deferred]')){
+    const w=findW(el.dataset.id);if(!w||w.id===editing)continue;
+    delete el.dataset.deferred;remount(w);
+  }
+}
+L.addEventListener('focusout',()=>setTimeout(finishWidgetEdit,0));
+function renderWidgets(previous){
   clearFolderDrag();
-  L.querySelectorAll('.wg').forEach(e=>e.remove());
-  if(S.on.widgets)S.widgets.forEach(w=>{
-    if(!w.vis||!mine(w))return;
-    if(w.type==='lyrics'&&!S.on.dlyric)return;
-    const e=document.createElement('div');e.className='wg';e.dataset.id=w.id;
-    L.appendChild(e);mountWidget(w,e);styleWidget(w,e);
-  });
+  const existing=new Map([...L.querySelectorAll('.wg')].map(el=>[el.dataset.id,el]));
+  const before=new Map(previous?.widgets.map(w=>[w.id,w]));
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const themeChanged=!previous||previous.preset!==S.preset||!same(previous.settings,S.settings);
+  const content={todo:'todos',lyrics:'ly',sys:'sysItems'};
+  const editing=editingWidget();
+  for(const w of S.widgets){
+    if(!S.on.widgets||!w.vis||!mine(w)||(w.type==='lyrics'&&!S.on.dlyric))continue;
+    let el=existing.get(w.id);existing.delete(w.id);
+    if(el){
+      const key=content[w.type];
+      if(!el.hasAttribute('data-deferred')&&!themeChanged&&same(before.get(w.id),w)&&(!key||same(previous[key],S[key])))continue;
+      if(w.id===editing){el.dataset.deferred='';continue;}
+      delete el.dataset.deferred;
+    }else{el=document.createElement('div');el.className='wg';el.dataset.id=w.id;L.appendChild(el);}
+    mountWidget(w,el);styleWidget(w,el);
+  }
+  for(const el of existing.values())el.remove();
   updateDynamic();onLine(true);reportHit();
 }
 function cropBox(w,W,H){const s=w.s,iw=s.iw,ih=s.ih,c=s.crop||{cx:.5,cy:.5,z:1};const sc=Math.max(W/iw,H/ih)*c.z,bw=iw*sc,bh=ih*sc;
@@ -132,7 +155,7 @@ function mountWidget(w,e){
 function renderTodos(e){
   const ul=e.querySelector('[data-k=tl]');
   e.querySelector('[data-a=clearDone]').hidden=!S.todos.some(t=>t.d);
-  ul.innerHTML=S.todos.map((t,i)=>`<li class="${t.d?'done':''}" data-i="${i}"><span class="ck" data-a="ck">${t.d?`<i class="i">${IC.check}</i>`:''}</span><span data-a="todoText">${esc(t.t)}</span><i class="i x" data-a="del">${IC.x}</i></li>`).join('')||'<li class="empty">暂无待办</li>';
+  ul.innerHTML=S.todos.map((t,i)=>`<li class="${t.d?'done':''}" data-id="${esc(t.id)}" data-i="${i}"><span class="ck" data-a="ck">${t.d?`<i class="i">${IC.check}</i>`:''}</span><span data-a="todoText">${esc(t.t)}</span><i class="i x" data-a="del">${IC.x}</i></li>`).join('')||'<li class="empty">暂无待办</li>';
 }
 function lyricPlaceholder(){if(!LIVE.media)return '未检测到正在播放的音乐';if(LIVE.lyr.searching)return '正在匹配歌词…';return `${LIVE.media.title}${LIVE.media.artist?' - '+LIVE.media.artist:''}（暂无歌词）`}
 function fillLyrics(e){const l=e.querySelector('[data-k=lyl]');if(!l)return;

@@ -77,7 +77,7 @@ function defState() {
     ly: { mode: 'full', fs: 15, c: null, hc: null, op: 100, top: false, align: 'left', effects: { scroll: true, fade: true, hl: true }, offset: 0 },
     clock: { h24: true, sec: true },
     sysItems: { cpu: true, mem: true, disk: true, net: true },
-    todos: [{ t: '右键桌面插件，切换样式或调整大小', d: false }, { t: '把桌面快捷方式拖进快捷启动 Dock', d: false }],
+    todos: [{ id:uid(), t: '右键桌面插件，切换样式或调整大小', d: false }, { id:uid(), t: '把桌面快捷方式拖进快捷启动 Dock', d: false }],
     settings: { auto: true, fullpause: true, city: '深圳', wxSrc:'cma', fpsDisp:'follow', fpsRecord:true, fpsAutoElevate:false },
   };
 }
@@ -89,6 +89,11 @@ const TB_PRESET = require('./ui/taskbar-presets');
 const TB_STYLE_MAP = { neu: 'classic', mono: 'dark', indigo: 'sand' };
 const validPresets = new Set([...Object.keys(TB_PRESET), 'neu', 'mono']);
 function migrate(o) {
+  const todoIds=new Set();
+  for(const todo of o.todos||[]){
+    if(typeof todo.id!=='string'||!todo.id||todoIds.has(todo.id))todo.id=require('crypto').randomUUID();
+    todoIds.add(todo.id);
+  }
   o.on.island=o.on.island===true;
   o.island=islandState.settings(o.island||{},validPresets);
   if (!validPresets.has(o.preset)) o.preset = 'sand';
@@ -796,7 +801,6 @@ function resetIsland(){ S.island={...islandState.defIsland(),shelf:S.island.shel
 ipcMain.on('island:configure',(e,{key,value})=>{
   if(e.sender!==W.cc?.webContents)return;
   if(key==='reset'){resetIsland();return;}
-  if(key==='clear'){S.island.shelf=[];applyState(null);return;}
   if(key==='enabled')S.on.island=value===true;
   else if(Object.hasOwn(S.island,key)&&!['shelf','timer'].includes(key)){
     const clean=islandState.settings({...S.island,[key]:value},validPresets);
@@ -817,11 +821,16 @@ ipcMain.handle('edit:remove',(e,kind,arg={})=>{
     const box=()=>S.widgets.find(w=>w.id===arg.id&&['folder','organizer','launch'].includes(w.type));
     if(box()?.items)restore=takeEntries(box().items,i=>i.p===arg.path,()=>box()?.items,i=>i.p);
   }else if(kind==='shelf'&&trusted(e,'cc','island')){
-    const removed=S.island.shelf.splice(0);
-    if(removed.length)restore=()=>{
-      const current=S.island.shelf, paths=new Set(current.map(i=>i.p.toLowerCase()));
-      current.unshift(...removed.filter(i=>!paths.has(i.p.toLowerCase())).slice(0,Math.max(0,24-current.length)));
-    };
+    let paths;
+    if(Object.hasOwn(arg,'paths')){
+      if(!Array.isArray(arg.paths)||arg.paths.length>24||!arg.paths.every(p=>typeof p==='string'))return false;
+      paths=new Set(arg.paths.map(p=>p.toLowerCase()));
+    }
+    restore=takeEntries(S.island.shelf,item=>!paths||paths.has(item.p.toLowerCase()),()=>S.island.shelf,item=>item.p.toLowerCase(),24);
+  }else if(kind==='todo'){
+    restore=takeEntries(S.todos,(t,i)=>i===arg.i&&t.t===arg.t&&(!arg.id||t.id===arg.id),()=>S.todos,t=>t.id);
+  }else if(kind==='tbw'&&trusted(e,'cc')){
+    restore=takeEntries(S.tbw,w=>w.id===arg.id,()=>S.tbw,w=>w.id);
   }else if(kind==='completed'){
     restore=takeEntries(S.todos,t=>t.d,()=>S.todos);
   }else if(kind==='history'&&trusted(e,'cc')){
@@ -843,7 +852,7 @@ ipcMain.on('island:todos',e=>{
   if(b.webContents.isLoading())b.webContents.once('did-finish-load',open);else open();
 });
 ipcMain.on('state:get', e => { e.returnValue = e.sender===W.island?.webContents?islandView(S):S; });
-ipcMain.on('state:set', (e, s) => {
+ipcMain.on('state:set', (e, s, followGlobal) => {
   if (!s || s.v !== 1) return;
   // 其他窗口可能仍持有拖动前的快照。已有插件的位置只由桌面拖动更新。
   const positions = new Map(S.widgets.map(w => [w.id, w]));
@@ -855,6 +864,7 @@ ipcMain.on('state:set', (e, s) => {
   s.on.island=S.on.island;
   S = migrate(s);
   S.island=owned;
+  if(followGlobal===true&&trusted(e,'cc'))Object.assign(S.island,{preset:null,bg:null,ac:null});
   applyState(e.sender);
 });
 ipcMain.on('widget:geometry', (e, { id, x, y, w, h }) => {

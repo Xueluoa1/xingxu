@@ -19,7 +19,7 @@ class Undo {
   holds(owner){return [...this.actions.values()].some(e=>e.owner===owner);}
   clear(){for(const token of this.actions.keys())this.forget(token);}
 }
-function takeEntries(list,predicate,resolve,identity){
+function takeEntries(list,predicate,resolve,identity,limit=Infinity){
   const removed=[];
   for(let i=list.length-1;i>=0;i--){
     if(predicate(list[i],i))removed.unshift({index:i,value:list.splice(i,1)[0]});
@@ -28,6 +28,7 @@ function takeEntries(list,predicate,resolve,identity){
   return ()=>{
     const target=resolve();if(!target)return;
     for(const {index,value} of removed){
+      if(target.length>=limit)break;
       if(identity&&target.some(v=>identity(v)===identity(value)))continue;
       target.splice(Math.min(index,target.length),0,value);
     }

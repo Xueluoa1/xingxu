@@ -115,14 +115,16 @@ function drawCrop(){const s=cropW.s,{rw,rh}=cropRegion(),r=$('#crect');
 
 /* 来自主进程 / 控制中心 */
 X.onState(s=>{
-  S=s;
+  const previous=S;S=s;
+  const alias=$('#aliasBox');
+  if(alias&&(!S.on.widgets||!findW(alias.dataset.widget)?.vis))closeAlias();
   syncFolder();
   if(cropOpen && cropW?.type==='folder'){
     const w=findW(cropW.id);
     if(!S.on.widgets || !w?.vis || w.s.img!==cropW.s.img)closeCrop();
   }
   if(drag?.w.type==='folder' && (!S.on.widgets || !findW(drag.w.id)?.vis)){drag=null;clearGuides()}
-  if(!drag&&!cropOpen)renderWidgets();
+  if(!drag&&!cropOpen)renderWidgets(previous);
 });
 // 裁剪窗口统一由置顶层显示，避免被其他窗口遮挡
 X.on('crop',id=>{const w=findW(id);if(w&&ROLE==='deskTop')openCrop(w)});
@@ -143,13 +145,19 @@ function menuPosition(menu,x,y,width,height){
   const coord=(p,size,full)=>clamp(p+size+8>full?p-size-3:p+2,4,Math.max(4,full-size-4));
   menu.style.left=coord(x,menu.offsetWidth,width)+'px';menu.style.top=coord(y,menu.offsetHeight,height)+'px';
 }
+function closeAlias(){
+  const form=$('#aliasBox');if(!form)return;
+  form.remove();finishWidgetEdit();reportHit(true);
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#aliasBox'))closeAlias();},true);
+window.addEventListener('blur',closeAlias);
 function editAlias(w,path){
   const item=w.items?.find(i=>i.p===path);if(!item)return;
-  document.getElementById('aliasBox')?.remove();
-  const form=document.createElement('form');form.id='aliasBox';form.innerHTML='<label>修改显示名称<input maxlength="100" required></label><button>保存</button><button type="button">取消</button>';
+  closeAlias();
+  const form=document.createElement('form');form.id='aliasBox';form.dataset.widget=w.id;form.innerHTML='<label>修改显示名称<input maxlength="100" required></label><button>保存</button><button type="button">取消</button>';
   document.body.append(form);const field=form.querySelector('input');field.value=item.n;field.focus();field.select();reportHit(true);
-  const close=()=>{form.remove();reportHit(true);};
+  const close=closeAlias;
   form.onsubmit=e=>{e.preventDefault();const current=findW(w.id),entry=current?.items?.find(i=>i.p===path);if(entry&&field.value.trim()){entry.n=field.value.trim();commitFolder(current);}close();};
-  form.lastElementChild.onclick=close;form.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
+  form.lastElementChild.onclick=close;form.onkeydown=e=>{if(!e.isComposing&&e.key==='Escape'){e.stopPropagation();close();}};
 }
 X.on('locate',id=>{const el=L.querySelector('.wg[data-id="'+CSS.escape(id)+'"]');if(el)el.animate([{outline:'3px solid transparent'},{outline:'3px solid var(--ac)'},{outline:'3px solid transparent'}],{duration:580,iterations:2});});

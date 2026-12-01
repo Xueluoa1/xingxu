@@ -63,10 +63,17 @@ P.addEventListener('compositionend',ev=>{if(ev.target.dataset.city)citySug(ev.ta
 P.addEventListener('focusin',ev=>{if(ev.target.dataset.city)citySug(ev.target)});
 P.addEventListener('focusout',ev=>{if(ev.target.dataset.city)ev.target.nextElementSibling.innerHTML=''});
 P.addEventListener('mousedown',ev=>{const b=ev.target.closest('.csug b');if(!b)return;ev.preventDefault();cityPick(b.parentElement.previousElementSibling,b.textContent)});
+function confirmAgain(button,label){
+  if(Date.now()<button._confirmUntil){button._confirmUntil=0;delete button.dataset.confirming;return true;}
+  button.dataset.confirming=page==='widgets'?selW:page;
+  const original=[...button.childNodes];button._confirmUntil=Date.now()+4000;button.textContent=label;
+  setTimeout(()=>{if(button.isConnected&&button._confirmUntil){button._confirmUntil=0;delete button.dataset.confirming;button.replaceChildren(...original);}},4000);
+  return false;
+}
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
   if(x=q('[data-city-refresh]')){refreshCity(x.closest('.set').querySelector('[data-city]'));return;}
-  if(x=q('[data-island]')){await islandSettingAction(x.dataset.island);return;}
+  if(x=q('[data-island]')){await islandSettingAction(x);return;}
   if(x=q('[data-imode]')){
     const k=x.dataset.imode,old=S.island.contents;
     const list=old.includes(k)?old.filter(v=>v!==k):[...old,k];
@@ -85,22 +92,34 @@ P.addEventListener('click',async ev=>{
     if(t==='folder'){w.s.fit='cover';w.s.imgDim=32}
     if(t==='launch'||t==='organizer'||t==='folder')w.items=[];S.widgets.push(w);selW=w.id;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';save();renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
   if(x=q('[data-wt]')){const w=S.widgets.find(o=>o.id===x.closest('[data-pick]').dataset.pick),a=x.dataset.wt;
-    if(a==='locate'){selW=w.id;X.send('desks','locate',w.id);renderPage();return;}
+    if(a==='locate'){
+      selW=w.id;renderPage();
+      if(!S.on.widgets)toast(IC.warn,'桌面插件当前已关闭');
+      else if(!w.vis)toast(IC.warn,'该插件已隐藏，点击眼睛图标显示后可定位');
+      else if(w.type==='lyrics'&&!S.on.dlyric)toast(IC.warn,'桌面歌词已关闭，开启后可定位');
+      else{X.send('desks','locate',w.id);toast(IC.check,'已在桌面高亮标记「'+esc(w.title||WTYPES[w.type].n)+'」');}
+      return;
+    }
     if(a==='vis')w.vis=!w.vis;if(a==='top')w.top=!w.top;if(a==='lock')w.lock=!w.lock;if(a==='del'){if(selW===w.id)selW=null;await removeWithUndo('widget',{id:w.id},'已移除桌面插件');return;}
     save();renderPage();return}
   if(x=q('[data-pick]')){selW=x.dataset.pick;X.send('desks','locate',selW);renderPage();return}
   if(x=q('[data-nic]')){curT().ic=x.dataset.nic;save();renderPage();return}
   if(x=q('[data-tadd]')){const t=x.dataset.tadd;const w={id:uid(),type:t,zone:'right',width:t==='lyric'?240:0,form:t==='lyric'?'lyric':'icon-text',tc:'',bo:0,font:'Microsoft YaHei UI'};S.tbw.push(w);selT=w.id;S.on.tbw=true;save();renderPage();return}
-  if(x=q('[data-tdel]')){ev.stopPropagation();S.tbw=S.tbw.filter(o=>o.id!==x.dataset.tdel);if(selT===x.dataset.tdel)selT=null;save();renderPage();return}
+  if(x=q('[data-tdel]')){ev.stopPropagation();if(selT===x.dataset.tdel)selT=null;await removeWithUndo('tbw',{id:x.dataset.tdel},'已移除任务栏挂件');return}
   if(x=q('[data-tid]')){selT=x.dataset.tid;renderPage();return}
   if(x=q('[data-goto]')){go(x.dataset.goto);return}
   if(x=q('[data-url]')){X.openUrl(x.dataset.url);return}
   if(x=q('[data-m]')){if(!LIVE.media){toast(IC.warn,'没有正在播放的音乐');return}X.media(x.dataset.m);return}
   if(x=q('[data-b]')){const b=x.dataset.b,w=curW();
-    if(b==='applyAll'){applyKey('island.preset',null);S.widgets.forEach(o=>o.s.preset=null);S.tb.style=TB_STYLE(S.preset);Object.assign(S.tb,TB_PRESET[S.tb.style]);S.on.tb=true;applyTheme();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、任务栏与控制中心`)}
+    if(b==='applyAll'){
+      const colors={preset:null,bg:null,ac:null};
+      S.widgets.forEach(w=>Object.assign(w.s,colors));Object.assign(S.island,colors);
+      S.tb.style=TB_STYLE(S.preset);Object.assign(S.tb,TB_PRESET[S.tb.style]);S.on.tb=true;
+      X.setState(S,true);applyTheme();renderPage();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、灵动岛、任务栏与控制中心`);return;
+    }
     if(b==='syncAll'){const s=w.s;S.widgets.forEach(o=>o.s={...s,img:o.s.img,iw:o.s.iw,ih:o.s.ih,crop:o.s.crop,fit:o.s.fit,imgDim:o.s.imgDim,dir:o.s.dir});toast(IC.check,'样式已同步到全部插件')}
     if(b==='lockAll'){S.settings.lockAll=!S.settings.lockAll;toast(IC.check,S.settings.lockAll?'已锁定全部插件':'已解除全部锁定')}
-    if(b==='wReset')Object.assign(w.s,newStyle());
+    if(b==='wReset'){if(!confirmAgain(x,'确认恢复默认样式？'))return;Object.assign(w.s,newStyle());}
     if(b==='bgReset')w.s.bg=null;
     if(b==='acReset')w.s.ac=null;
     if(b==='imgUp'){$('#imgFile').click();return}
@@ -121,8 +140,10 @@ P.addEventListener('click',async ev=>{
     if(b==='bindLrc'){if(!LIVE.media){toast(IC.warn,'请先播放歌曲，再为它绑定歌词');return}$('#lrcFile').click();return}
     if(b==='export'){if(await X.exportCfg())toast(IC.check,'配置已导出');return}
     if(b==='import'){const r=await X.importCfg();if(r){S=X.getState();applyTheme();renderPage();toast(IC.check,'配置已导入')}else if(r===false)toast(IC.warn,'配置文件无效');return}
-    if(b==='reset'){if(!x._confirm||Date.now()>x._confirm){x._confirm=Date.now()+4000;x.textContent='确认恢复全部默认？';setTimeout(()=>{if(x.isConnected&&Date.now()>=x._confirm)x.textContent='恢复默认';},4001);return;}
-      {await X.resetCfg();S=X.getState();selW=selT=null;applyTheme();renderPage();toast(IC.check,'已恢复默认')}return}
+    if(b==='reset'){
+      if(!confirmAgain(x,'确认恢复全部默认？'))return;
+      await X.resetCfg();S=X.getState();selW=selT=null;applyTheme();renderPage();toast(IC.check,'已恢复默认');return;
+    }
     if(b==='quit'){X.quit();return}
     save();renderPage();return}
 });

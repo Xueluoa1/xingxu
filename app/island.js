@@ -164,16 +164,13 @@ class Island{
       case 'panel-closed':this.noticePanel=false;this.visibility();return true;
       case 'focus':this.win.setFocusable(arg===true);if(arg===true)this.win.focus();return true;
       case 'shelf-add':return this.add(arg);
-      case 'shelf-remove-many':if(!Array.isArray(arg))return false;cfg.shelf=cfg.shelf.filter(i=>!arg.includes(i.p));break;
-      case 'shelf-remove':cfg.shelf=cfg.shelf.filter(i=>i.p!==arg);break;
-      case 'shelf-clear':cfg.shelf=[];break;
       case 'open':return cfg.shelf.some(i=>i.p===arg)&&available(arg)?(await shell.openPath(arg))||true:'文件已移动或删除';
       case 'compact':if(!modes.includes(arg)||!cfg.contents.includes(arg))return false;cfg.compact=arg;break;
-      case 'todo-add':if(typeof arg!=='string'||!arg.trim())return false;s.todos.unshift({t:arg.trim().slice(0,256),d:false});break;
-      case 'todo-delete':case 'todo-toggle':{
+      case 'todo-add':if(typeof arg!=='string'||!arg.trim())return false;s.todos.unshift({id:require('crypto').randomUUID(),t:arg.trim().slice(0,256),d:false});break;
+      case 'todo-toggle':{
         if(!Number.isInteger(arg?.i)||arg.i<0||arg.i>=s.todos.length)return false;
         const item=s.todos[arg.i];if(item.t!==arg.t)return false;
-        if(cmd==='todo-delete')s.todos.splice(arg.i,1);else item.d=!item.d;break;
+        item.d=!item.d;break;
       }
       case 'timer-toggle':{
         const t=cfg.timer;if(!t)return false;

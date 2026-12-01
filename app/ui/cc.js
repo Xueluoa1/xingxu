@@ -42,16 +42,16 @@ function pageHome(){
     <div class="stat"><i class="i si">&#xE7C4;</i><span class="muted">任务栏挂件</span><b class="num">${S.tbw.length}</b><span class="muted">个挂件</span></div>
     <div class="stat"><i class="i si">&#xE771;</i><span class="muted">全局样式</span><b>${PRESETS[S.preset]}</b><span class="muted">预设</span></div>
   </div>
-  <h3>功能开关</h3><div class="card">${set('','灵动岛','显示 / 隐藏灵动岛（Alt+Shift+I）',sw('on.island',S.on.island))}</div>
+  <h3>功能开关</h3><div class="card">${set('\uE91F','灵动岛','显示 / 隐藏灵动岛（Alt+Shift+I）',sw('on.island',S.on.island))}</div>
   <div class="card">${set('','桌面插件','在桌面显示所有插件（Alt+Shift+D）',sw('on.widgets',S.on.widgets))}</div>
   <div class="card">${set('','任务栏美化','透明 / 亚克力 / 纯色任务栏，主副屏同时生效；关闭或退出星叙时自动还原（Alt+Shift+T）',sw('on.tb',S.on.tb))}</div>
   <div class="card">${set('','任务栏挂件','在任务栏空白区显示挂件，不影响原有操作',sw('on.tbw',S.on.tbw))}</div>
   <div class="grid g2"><div class="card">${set('','桌面歌词','完整歌词插件',sw('on.dlyric',S.on.dlyric))}</div><div class="card">${set('','任务栏歌词','单行歌词挂件',sw('on.tlyric',S.on.tlyric))}</div></div>
-  <h3>全局样式预设 <span class="muted" style="font-weight:400">— 插件与控制中心跟随此预设；「应用到全部」同时设置任务栏</span></h3>
+  <h3>全局样式预设 <span class="muted" style="font-weight:400">— 应用到全部后，各端颜色统一跟随此预设</span></h3>
   ${presetCards('global',S.preset)}
-  <div style="margin-top:10px;display:flex;gap:8px"><button class="btn pri" data-b="applyAll"><i class="i">&#xE771;</i>应用到全部插件、任务栏与控制中心</button></div>
+  <div style="margin-top:10px;display:flex;gap:8px"><button class="btn pri" data-b="applyAll"><i class="i">&#xE771;</i>应用到全部插件、灵动岛、任务栏与控制中心</button></div>
   <h3>正在播放</h3>
-  <div class="card np">${cover(m)}<div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):'打开任意支持系统媒体控制的音乐软件即可识别'}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div><div class="prog" data-seek><i id="ccProg"></i></div></div></div>`;
+  ${nowPlayingCard(m,'打开任意支持系统媒体控制的音乐软件即可识别')}`;
 }
 function pageWidgets(){
   const w=S.widgets.find(x=>x.id===selW);

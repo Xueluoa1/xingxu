@@ -17,10 +17,10 @@ function render(){
     switch(w.type){
       case 'time':h=(f==='icon-text'?ic:'')+`<b data-k="twtime" style="font-weight:600"></b>`;e.title='时间';break;
       case 'date':h=(f==='icon-text'?ic:'')+`<span data-k="twdate"></span>`;e.title='日期';break;
-      case 'weather':h=(f==='icon-text'?'<span style="font-size:18px" data-k="twwxe">⛅</span>':'')+`<div class="two"><span data-k="twwx">--°</span><small data-k="twcity">${esc(cityOf(w))}</small></div>`;break;
-      case 'lyric':{const ef=S.ly.effects;h=(f==='icon-text'?ic:'')+`<div class="tlyr ${ef.scroll?'scroll':''} ${ef.fade?'fade':''} ${ef.hl?'hl':''}"></div><div class="bars" style="height:16px;flex:none">${'<i></i>'.repeat(5)}</div>`;if(!w.width)e.style.width='240px';e.title='单击：显示 / 隐藏桌面歌词';break;}
-      case 'sys':h=(f==='icon-text'?ic:'')+`<div class="two" style="font-variant-numeric:tabular-nums"><span>CPU <b data-k="cpu"></b></span><small>内存 <span data-k="mem"></span></small></div>`;break;
-      case 'notify':h=(f==='icon-text'?`<i class="i" style="color:${w.icc||'var(--gold)'}">${NOTIFY_IC(w)}</i>`:'')+`<span>待办 <b style="color:${w.nc||'var(--gold)'}" data-k="tdn"></b></span>`;break;
+      case 'weather':e.title='单击：刷新天气与湿度 · 右键：设置';h=(f==='icon-text'?'<span style="font-size:18px" data-k="twwxe">⛅</span>':'')+`<div class="two"><span data-k="twwx">--°</span><small data-k="twcity">${esc(cityOf(w))}</small></div>`;break;
+      case 'lyric':{const ef=S.ly.effects;h=(f==='icon-text'?ic:'')+`<div class="tlyr ${ef.scroll?'scroll':''} ${ef.fade?'fade':''} ${ef.hl?'hl':''}"></div><div class="bars" style="height:16px;flex:none">${'<i></i>'.repeat(5)}</div>`;if(!w.width)e.style.width='240px';e.title='单击：显示 / 隐藏桌面歌词 · 中键：播放 / 暂停 · 右键：设置';break;}
+      case 'sys':e.title='单击 / 右键：挂件设置';h=(f==='icon-text'?ic:'')+`<div class="two" style="font-variant-numeric:tabular-nums"><span>CPU <b data-k="cpu"></b></span><small>内存 <span data-k="mem"></span></small></div>`;break;
+      case 'notify':e.title='单击：打开专注与待办 · 右键：设置';h=(f==='icon-text'?`<i class="i" style="color:${w.icc||'var(--gold)'}">${NOTIFY_IC(w)}</i>`:'')+`<span>待办 <b style="color:${w.nc||'var(--gold)'}" data-k="tdn"></b></span>`;break;
     }
     e.innerHTML=h;
     (w.zone==='left'?ZL:ZR).appendChild(e);
@@ -67,7 +67,7 @@ document.addEventListener('click',async ev=>{
   const e=ev.target.closest('.tw');if(!e)return;const w=S.tbw.find(x=>x.id===e.dataset.id);
   if(w.type==='notify'){X.focusTodos();return;}
   if(w.type==='weather'){
-    const name=cityOf(w);if(!name)return;const line=e.querySelector('[data-k=twcity]');e._weatherUntil=Infinity;line.textContent='正在刷新…';
+    const name=cityOf(w);if(!name){X.send('main','cc','tbw:'+w.id);return;}const line=e.querySelector('[data-k=twcity]');e._weatherUntil=Infinity;line.textContent='正在刷新…';
     try{const result=await X.weatherRefresh(name);if(!e.isConnected)return;
       line.textContent=result?.err||(!result?'刷新失败':'湿度 '+(result.hum??'—')+'%');if(result?.temp!=null)setT(e.querySelector('[data-k=twwx]'),Math.round(result.temp)+'° '+(result.text||wx(result.code).t));
     }finally{e._weatherUntil=Date.now()+3000;}return;

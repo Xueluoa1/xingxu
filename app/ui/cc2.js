@@ -41,13 +41,16 @@ function pageTbw(){const w=S.tbw.find(x=>x.id===selT);
   else h+=`<p class="muted" style="margin-top:12px">提示：点击上方列表中的挂件，或右键任务栏上的挂件进行编辑。Windows 11 的应用图标默认居中，若挂件与图标重叠，可调整「距边缘」或把任务栏对齐方式设为靠左。</p>`;
   return h;
 }
+function nowPlayingCard(m,empty=''){
+  return `<div class="card np">${cover(m,m&&m.playing?'spin':'')}
+    <div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):empty}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div>
+    <div class="row"><div class="prog" data-seek style="flex:1"><i id="ccProg"></i></div><span class="muted" id="ccPt" style="font-size:11.5px"></span></div></div>
+    <div class="ctl" style="font-size:18px;gap:18px;margin-left:10px"><i class="i" data-m="prev">${IC.prev}</i><i class="i" data-m="play">${m&&m.playing?IC.pause:IC.play}</i><i class="i" data-m="next">${IC.next}</i></div></div>`;
+}
 function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
   const lyricPreset=S.widgets.find(w=>w.type==='lyrics')?.s.preset||S.preset,light=LIGHT_PRESETS.includes(lyricPreset);
   return `<h2>音乐歌词</h2>
-  <div class="card np">${cover(m,m&&m.playing?'spin':'')}
-    <div style="flex:1;min-width:0"><b style="font-size:15px">${m?esc(m.title):'未在播放'}</b> <span class="muted">${m?esc(m.artist||''):''}</span><div id="ccLine" style="color:var(--gold);margin:6px 0;min-height:18px"></div>
-    <div class="row"><div class="prog" data-seek style="flex:1"><i id="ccProg"></i></div><span class="muted" id="ccPt" style="font-size:11.5px"></span></div></div>
-    <div class="ctl" style="font-size:18px;gap:18px;margin-left:10px"><i class="i" data-m="prev">${IC.prev}</i><i class="i" data-m="play">${m&&m.playing?IC.pause:IC.play}</i><i class="i" data-m="next">${IC.next}</i></div></div>
+  ${nowPlayingCard(m)}
   <h3>歌词与播放信息来源 <span class="muted" style="font-weight:400">— 按顺序自动降级</span></h3>
   <div class="card"><ul class="src">
     <li><span class="n">1</span>读取系统媒体信息（SMTC）<span class="s ${m?'ok':'wait'}">${m?`<i class="i">${IC.check}</i> 已识别：${esc(appName(m.app))}`:'等待播放'}</span></li>
@@ -90,7 +93,11 @@ function pageSettings(){const st=S.settings;
     <div class="muted" style="margin-top:10px;font-size:12px">任务栏透明效果由开源项目 <a class="lnk" data-url="https://github.com/TranslucentTB/TranslucentTB">TranslucentTB</a>（GPL-3.0）提供。</div></div>`;
 }
 function renderPage(){
-  const P=$('#page');
+  const P=$('#page'),confirm=P.querySelector('[data-confirming]');
   P.innerHTML={home:pageHome,island:pageIsland,widgets:pageWidgets,taskbar:pageTaskbar,tbw:pageTbw,music:pageMusic,fps:pageFps,settings:pageSettings}[page]();
+  if(confirm?._confirmUntil>Date.now()&&confirm.dataset.confirming===(page==='widgets'?selW:page)){
+    const selector=confirm.dataset.island?'[data-island="reset"]':'[data-b="'+confirm.dataset.b+'"]';
+    P.querySelector(selector)?.replaceWith(confirm);
+  }
   liveTick();updateFpsPage();paintCities();
 }

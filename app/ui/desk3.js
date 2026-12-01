@@ -137,13 +137,16 @@ L.addEventListener('dblclick',ev=>{
   const item=ev.target.closest('[data-a=boxItem]');
   if(item)openBoxItem(item);
   const label=ev.target.closest('[data-a=todoText]');if(!label||label.querySelector('input'))return;
-  const i=+label.closest('li').dataset.i,t=S.todos[i];if(!t)return;
+  const t=S.todos.find(item=>item.id===label.closest('li').dataset.id);if(!t)return;
   const field=document.createElement('input');field.value=t.t;field.maxLength=256;label.replaceChildren(field);field.focus();field.select();
-  let done=false;const finish=keep=>{if(done)return;done=true;
-    if(keep&&field.value.trim()&&S.todos[i]===t){t.t=field.value.trim();save();}
-    qa('.wg[data-t=todo]').forEach(renderTodos);
+  let done=false,composing=false;
+  field.oncompositionstart=()=>{composing=true;};field.oncompositionend=()=>{composing=false;};
+  const finish=keep=>{if(done)return;done=true;
+    const current=S.todos.find(item=>item.id===t.id);
+    if(keep&&field.value.trim()&&current?.t===t.t&&field.value.trim()!==t.t){current.t=field.value.trim();save();}
+    qa('.wg[data-t=todo]').forEach(renderTodos);finishWidgetEdit();
   };
-  field.onblur=()=>finish(true);field.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Enter'||e.key==='Escape'){e.stopPropagation();finish(e.key==='Enter');}};
+  field.onblur=()=>finish(!composing);field.onkeydown=e=>{if(e.isComposing||composing)return;if(e.key==='Enter'||e.key==='Escape'){e.stopPropagation();finish(e.key==='Enter');}};
 });
 L.addEventListener('keydown',ev=>{
   if(ev.key==='Enter'&&!ev.repeat&&ev.target.matches('[data-a=boxItem]')){
@@ -162,11 +165,15 @@ L.addEventListener('click',ev=>{
   if(act==='photoUp'){pickImage(findW(a.closest('.wg').dataset.id),'cover');return}
   if(act==='tile'){const w=findW(a.closest('.wg').dataset.id),it=dockItems(w)[+a.dataset.i],d=it.k?SC[it.k]:it;fileAction(d.p);return}
   if(act==='play'||act==='next'||act==='prev'){if(!LIVE.media){toast(IC.warn,'没有正在播放的音乐');return}X.media(act);return}
-  if(act==='ck'||act==='del'){const i=+a.closest('li').dataset.i;if(act==='ck')S.todos[i].d=!S.todos[i].d;else S.todos.splice(i,1);save();qa('.wg').forEach(e=>e.querySelector('[data-k=tl]')&&renderTodos(e))}
+  if(act==='ck'||act==='del'){
+    const i=S.todos.findIndex(t=>t.id===a.closest('li').dataset.id),todo=S.todos[i];if(!todo)return;
+    if(act==='del'){removeWithUndo('todo',{i,t:todo.t,id:todo.id},'已删除待办');return;}
+    todo.d=!todo.d;save();qa('.wg[data-t=todo]').forEach(renderTodos);
+  }
 });
 L.addEventListener('dblclick',ev=>{const e=ev.target.closest('.wg[data-t=photo]');if(!e||ev.target.closest('[data-a]'))return;const w=findW(e.dataset.id);if(w?.link)fileAction(w.link.p)});
 L.addEventListener('keydown',ev=>{
-  if(ev.target.dataset.k==='tin'&&ev.key==='Enter'&&ev.target.value.trim()){S.todos.unshift({t:ev.target.value.trim(),d:false});ev.target.value='';save();qa('.wg').forEach(e=>e.querySelector('[data-k=tl]')&&renderTodos(e))}
+  if(ev.target.dataset.k==='tin'&&ev.key==='Enter'&&!ev.isComposing&&ev.target.value.trim()){S.todos.unshift({id:crypto.randomUUID(),t:ev.target.value.trim(),d:false});ev.target.value='';save();qa('.wg').forEach(e=>e.querySelector('[data-k=tl]')&&renderTodos(e))}
 });
 
 /* Dock 拖放：从桌面 / 资源管理器拖入文件或快捷方式；Dock 内排序；跨 Dock 移动；拖出移除 */

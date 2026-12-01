@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('xx', {
   islandGet:()=>ipcRenderer.sendSync('island:get'),onIsland:on('island:live'),onIslandStatus:on('island:status'),
   islandDrag:paths=>ipcRenderer.send('island:drag',paths),islandOffset:phase=>ipcRenderer.send('island:offset',phase),
   getState: () => ipcRenderer.sendSync('state:get'),
-  setState: s => ipcRenderer.send('state:set', s),
+  setState: (s,followGlobal=false) => ipcRenderer.send('state:set', s, followGlobal),
   setWidgetGeometry: data => ipcRenderer.send('widget:geometry', data),
   onState: on('state'),
   env: () => ipcRenderer.sendSync('env:get'),
