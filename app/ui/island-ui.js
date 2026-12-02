@@ -4,7 +4,7 @@ const ico=g=>'<i class="i">'+g+'</i>';
 const selected=new Set();
 let live=X.islandGet()||{peripherals:{devices:[]}},opened=false,tab='music',shape='',geometryKey='';
 let menuOpened=false,fileFocus=false;
-let shelfDragging=false,shelfButtonDown=false;
+let shelfDragging=false;
 let hovering=false,dragging=false,overFiles=false,editing=false,skipClick=false,focusTicket=0;
 let hover,leave,clickTimer,feedback,coolUntil=0,frame=0,until=0,lastHit='',held=0;
 let manualMode=null,priorityKey='',minutes=25,wallSrc='',wallSize=null;
@@ -104,7 +104,7 @@ function music(){
 function shelf(){
   const items=S.island.shelf;$('#emptyShelf').disabled=!items.length;
   for(const p of selected)if(!items.some(i=>i.p===p))selected.delete(p);
-  html('#files',items.map((i,n)=>'<div class="bento file" data-index="'+n+'" draggable="true" tabindex="0" title="'+esc(i.p)+'">'+art(i.icon48||i.icon,IC.file)+'<span>'+esc(i.n)+'</span><button data-remove="'+n+'" aria-label="移除">×</button></div>').join('')||'<p class="empty">将文件或文件夹拖到这里</p>');
+  html('#files',items.map((i,n)=>'<div class="bento file" data-index="'+n+'" tabindex="0" title="'+esc(i.p)+'">'+art(i.icon48||i.icon,IC.file)+'<span>'+esc(i.n)+'</span><button data-remove="'+n+'" aria-label="移除">×</button></div>').join('')||'<p class="empty">将文件或文件夹拖到这里</p>');
   document.querySelectorAll('#files .file').forEach(el=>el.classList.toggle('sel',selected.has(items[+el.dataset.index]?.p)));
   if(fileFocus&&!selected.size)releaseFocus();
 }
@@ -173,8 +173,13 @@ root.addEventListener('contextmenu',async e=>{
   }finally{menuOpened=false;if(!root.matches(':hover'))later();}
 });
 root.addEventListener('pointerdown',async e=>{
-  shelfButtonDown=!!e.target.closest('.file button');
   if(e.altKey&&e.button===0){e.preventDefault();dragging=true;skipClick=true;root.classList.add('moving');offsetMessage(S.island.offset);clearTimeout(hover);root.setPointerCapture(e.pointerId);X.islandOffset('begin');return;}
+  const file=e.target.closest('.file');
+  if(file&&opened&&tab==='shelf'&&e.isPrimary&&e.button===0&&!e.target.closest('button')){
+    const p=S.island.shelf[+file.dataset.index]?.p;
+    if(p&&!shelfDragging)beginFilePress(p,e.clientX,e.clientY);
+    return;
+  }
   if(editing&&!e.target.matches('input')&&e.target.closest('button'))e.preventDefault();
   if(e.target.matches('input')&&!editing){e.preventDefault();const field=e.target,ticket=++focusTicket;editing=true;
     if(await X.island('focus',true)&&ticket===focusTicket&&opened)field.focus();}
@@ -222,30 +227,28 @@ root.addEventListener('click',async e=>{
   if(b?.id==='monitor'||b?.id==='refresh')message(await X.island(b.id));
 });
 $('#newTodo').onsubmit=async e=>{e.preventDefault();const input=$('#newTodo input');if(await X.island('todo-add',input.value))input.value='';};
-document.addEventListener('keydown',e=>{if(shelfDragging)return;if(opened&&e.key==='Escape')fold();
+document.addEventListener('keydown',e=>{if(shelfDragging){if(e.key==='Escape')X.islandRelease(true);return;}if(opened&&e.key==='Escape')fold();
   if(tab==='shelf'&&opened&&fileFocus&&!e.target.closest('input,textarea,[contenteditable=true]')&&['Delete','Backspace'].includes(e.key)&&selected.size){e.preventDefault();removeWithUndo('shelf',{paths:[...selected]},'已从中转站移除');}});
 root.addEventListener('dblclick',async e=>{
   if(!opened&&S.island.trigger==='double'){setOpen(true);return;}
   const el=e.target.closest('.file');if(el&&!e.target.closest('button')){await fileAction(S.island.shelf[+el.dataset.index]?.p);}
 });
-root.addEventListener('dragstart',async e=>{
-  const el=e.target.closest('.file');if(!el)return;
-  e.preventDefault();
-  if(shelfDragging||shelfButtonDown||e.target.closest('button')||!opened||tab!=='shelf')return;
-  const p=S.island.shelf[+el.dataset.index]?.p;if(!p)return;
+window.addEventListener('pointerup',e=>{if(shelfDragging&&e.isPrimary&&e.button===0)X.islandRelease();},true);
+async function beginFilePress(p,x,y){
   shelfDragging=true;clearTimeout(leave);overFiles=false;root.classList.remove('drop');
   try{
-    const result=await X.islandDrag(selected.has(p)?[...selected]:[p]);
+    const result=await X.islandDrag(selected.has(p)?[...selected]:[p],x,y);
+    if(result?.started){skipClick=true;setTimeout(()=>{skipClick=false;},120);}
     if(!result?.ok)message(result?.message||'无法拖出文件，请重试');
   }catch{message('无法拖出文件，请重试');}
   finally{
-    shelfDragging=false;skipClick=true;setTimeout(()=>{skipClick=false;},120);
+    shelfDragging=false;
     if(live.full&&S.island.fullscreen!=='show'&&!live.notice)setOpen(false);
     else if(!root.matches(':hover'))later();
   }
-});
+}
 for(const type of ['dragenter','dragover'])root.addEventListener(type,e=>{
-  if(shelfDragging)return;
+  if(shelfDragging){e.preventDefault();e.dataTransfer.dropEffect='none';return;}
   if(!Array.from(e.dataTransfer.types).includes('Files'))return;
   e.preventDefault();e.dataTransfer.dropEffect='copy';if(!overFiles){overFiles=true;setOpen(true,'shelf');}clearTimeout(leave);
 });

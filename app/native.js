@@ -17,6 +17,11 @@ const GetWindowRect = user32.func('bool __stdcall GetWindowRect(HWND h, _Out_ RE
 const GetForegroundWindow = user32.func('HWND __stdcall GetForegroundWindow()');
 const GetAsyncKeyState = user32.func('short __stdcall GetAsyncKeyState(int key)');
 function leftButtonDown() { return (GetAsyncKeyState(1) & 0x8000) !== 0; }
+const GetSystemMetrics = user32.func('int __stdcall GetSystemMetrics(int index)');
+function shelfDragHeld() {
+  const primary = GetSystemMetrics(23 /* SM_SWAPBUTTON */) ? 2 : 1;
+  return !!(GetAsyncKeyState(primary) & 0x8000) && !(GetAsyncKeyState(0x1b) & 0x8000);
+}
 const GetClassNameW = user32.func('int __stdcall GetClassNameW(HWND h, _Out_ uint16_t *buf, int n)');
 const GetShellWindow = user32.func('HWND __stdcall GetShellWindow()');
 const SetWindowCompositionAttribute = user32.func('bool __stdcall SetWindowCompositionAttribute(HWND h, WINDOWCOMPOSITIONATTRIBDATA *d)');
@@ -333,4 +338,4 @@ function batteryMessage(action){
   return !!msg&&!!PostMessageW(window,msg,0,0);
 }
 
-module.exports = { islandFullscreen, batteryUpdatedMessage, batteryMessage, fileAttributes, batteryInstallInfo, collectorJob, networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
+module.exports = { shelfDragHeld, islandFullscreen, batteryUpdatedMessage, batteryMessage, fileAttributes, batteryInstallInfo, collectorJob, networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };

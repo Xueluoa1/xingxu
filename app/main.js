@@ -440,7 +440,10 @@ function dismissFolder(b) {
 function hitLoop() {
   const pt = screen.getCursorScreenPoint();
   for (const k of ['desk', 'deskTop', 'bar', 'island']) {
-    if(k==='island'&&island?.draggingOut)continue;
+    if(k==='island'&&island?.holdingFile){
+      island.trackFile(pt);
+      continue;
+    }
     const b = W[k]; if (!b || b.isDestroyed() || !b.isVisible()) continue;
     const bb = b.getBounds(), x = pt.x - bb.x, y = pt.y - bb.y, h = b._hit;
     const inside = x >= 0 && y >= 0 && x < bb.width && y < bb.height;
@@ -1013,7 +1016,7 @@ app.whenReady().then(async () => {
   fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk,saveState);
 
 
-  island=new (require('./island'))({windows:W,state:()=>S,native:N,
+  island=new (require('./island'))({windows:W,state:()=>S,native:N,updateHit:hitLoop,
     display:islandDisplay, wallpaper:()=>S.settings.frost===false?'':S.settings.frostImg||walls.get(islandDisplay().id)?.url||'',
     configure:(key,value)=>{if(key==='reset')resetIsland();else if(key==='settings')openCC('island');else if(key==='hide')toggle('island');else{S.island[key]=value;applyState(null);}},
     changed:()=>{saveState();broadcast('state',S);},fit:fitDesktopLayer});
