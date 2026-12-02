@@ -9,6 +9,7 @@ function available(p){
 }
 class Island{
   constructor({windows,state,display,native,changed,fit,wallpaper,configure}){
+    this.shelfFocusable=false;this.inputFocusable=false;this.draggingOut=false;
     this.serial=0;this.W=windows;this.state=state;this.display=display;this.native=native;this.changed=changed;this.fit=fit;this.wallpaper=wallpaper;this.configure=configure;
     this.bridge=new PeriphBridge(native,()=>{this.send();this.W.cc?.webContents.send('island:status',this.status());},(kind,device)=>{
       if(!this.cfg.alerts)return false;
@@ -22,7 +23,7 @@ class Island{
       }
       return false;
     });
-    ipcMain.on('island:drag',(e,paths)=>{if(this.owns(e))this.drag(e,paths);});
+    ipcMain.handle('island:drag',(e,paths)=>this.owns(e)?this.drag(e,paths):{ok:false,message:'无效的拖放来源'});
     ipcMain.on('island:offset',(e,phase)=>{if(this.owns(e))this.move(phase);});
     ipcMain.on('island:get',e=>{e.returnValue=this.owns(e)?this.snapshot():null;});
   }
@@ -44,7 +45,10 @@ class Island{
         webPreferences:{preload:path.join(__dirname,'preload.js'),spellcheck:false}});
       this.W.island=b;b._hit={rects:[],capture:false};b._ignore=true;b.setIgnoreMouseEvents(true,{forward:true});
       b.setAlwaysOnTop(true,'screen-saver');
-      b.on('blur',()=>{if(!b.isDestroyed())b.setFocusable(false);});
+      b.on('blur',()=>{
+        if(this.win!==b||b.isDestroyed()||this.draggingOut)return;
+        this.inputFocusable=false;this.syncFocusable();
+      });
       b.on('closed',()=>{if(this.win===b){this.W.island=null;this.release();}});
       b.once('ready-to-show',()=>{if(this.win===b){b._ready=true;this.visibility();this.send();}});
       b.loadFile(path.join(__dirname,'ui/island.html'),{query:{role:'island'}}).catch(()=>{if(this.win===b)this.stop();});
@@ -57,6 +61,7 @@ class Island{
     this.place();this.checkFull();this.armTimer();
   }
   release(){
+    this.shelfFocusable=false;this.inputFocusable=false;this.draggingOut=false;
     this.bridge.stop();clearTimeout(this.cardTimeout);clearTimeout(this.alarm);
     this.noticePanel=false;this.queue=[];this.card=this.full=this.dragOrigin=this.deadline=null;this.generation=(this.generation||0)+1;
   }
@@ -71,7 +76,7 @@ class Island{
   }
   visibility(){
     const b=this.win;if(!b?._ready)return;
-    const show=!this.full||!!this.card||this.noticePanel||this.cfg.fullscreen==='mini';
+    const show=this.draggingOut||!this.full||!!this.card||this.noticePanel||this.cfg.fullscreen==='mini';
     if(show&&!b.isVisible())b.showInactive();else if(!show&&b.isVisible())b.hide();
   }
   notice(data,ms){
@@ -146,14 +151,34 @@ class Island{
     }
     if(count)this.changed();return {count,duplicates,full,invalid};
   }
+  syncFocusable(){
+    const b=this.win,allow=this.draggingOut||this.shelfFocusable||this.inputFocusable;
+    if(b&&!b.isDestroyed()&&b.isFocusable()!==allow)b.setFocusable(allow);
+  }
   drag(event,paths){
-    if(!Array.isArray(paths))return;
-    const chosen=this.cfg.shelf.filter(i=>paths.slice(0,24).includes(i.p)&&available(i.p));
-    if(!chosen.length)return;
-    const src=chosen[0].icon48||chosen[0].icon;
-    try{const icon=cached(src)?nativeImage.createFromPath(fileURLToPath(src)):nativeImage.createFromPath(path.join(__dirname,'logo.png'));
-      const files=chosen.map(i=>i.p);event.sender.startDrag({file:files[0],files,icon:icon.resize({width:32,height:32})});
-    }catch{}
+    if(this.draggingOut)return {ok:false,message:'已有文件正在拖出'};
+    if(!Array.isArray(paths)||paths.length>24)return {ok:false,message:'无效的文件选择'};
+    const requested=new Set(paths),chosen=this.cfg.shelf.filter(i=>requested.has(i.p)&&available(i.p));
+    if(!chosen.length)return {ok:false,message:'原文件已移动或删除'};
+    const b=this.win;
+    this.draggingOut=true;
+    try{
+      const src=chosen[0].icon48||chosen[0].icon;
+      let icon=cached(src)?nativeImage.createFromPath(fileURLToPath(src)):null;
+      if(!icon||icon.isEmpty())icon=nativeImage.createFromPath(path.join(__dirname,'logo.png'));
+      if(icon.isEmpty())throw new Error('Missing drag icon');
+      icon=icon.resize({width:32,height:32});
+      const files=chosen.map(i=>i.p);
+      this.syncFocusable();
+      if(!b.isFocused())b.focus();
+      event.sender.startDrag(files.length===1?{file:files[0],icon}:{files,icon});
+      return {ok:true};
+    }catch(err){
+      if(process.env.XX_DEBUG)console.warn('[island:drag]',err);
+      return {ok:false,message:'无法拖出文件，请重试'};
+    }finally{
+      if(this.win===b){this.draggingOut=false;this.syncFocusable();this.visibility();}
+    }
   }
   async action(cmd,arg){
     const cfg=this.cfg,s=this.state();
@@ -162,7 +187,8 @@ class Island{
       case 'notice-hover':this.holdNotice(arg?.id,arg?.hold===true);return true;
       case 'notice-open':if(this.card?.id===arg){this.noticePanel=true;this.endNotice();}return true;
       case 'panel-closed':this.noticePanel=false;this.visibility();return true;
-      case 'focus':this.win.setFocusable(arg===true);if(arg===true)this.win.focus();return true;
+      case 'shelf-focusable':this.shelfFocusable=arg===true;this.syncFocusable();return true;
+      case 'focus':this.inputFocusable=arg===true;this.syncFocusable();if(this.inputFocusable&&!this.win.isFocused())this.win.focus();return true;
       case 'shelf-add':return this.add(arg);
       case 'open':return cfg.shelf.some(i=>i.p===arg)&&available(arg)?(await shell.openPath(arg))||true:'文件已移动或删除';
       case 'compact':if(!modes.includes(arg)||!cfg.contents.includes(arg))return false;cfg.compact=arg;break;

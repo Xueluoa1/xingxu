@@ -440,6 +440,7 @@ function dismissFolder(b) {
 function hitLoop() {
   const pt = screen.getCursorScreenPoint();
   for (const k of ['desk', 'deskTop', 'bar', 'island']) {
+    if(k==='island'&&island?.draggingOut)continue;
     const b = W[k]; if (!b || b.isDestroyed() || !b.isVisible()) continue;
     const bb = b.getBounds(), x = pt.x - bb.x, y = pt.y - bb.y, h = b._hit;
     const inside = x >= 0 && y >= 0 && x < bb.width && y < bb.height;

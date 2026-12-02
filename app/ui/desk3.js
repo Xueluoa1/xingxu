@@ -246,12 +246,12 @@ document.addEventListener('dragover',ev=>{
   const box=ev.target.closest?.('#layer .wg[data-t=organizer]');
   if(box&&files&&!dndT){
     qa('.wg.over,.dock.over').forEach(el=>{if(el!==box)el.classList.remove('over')});
-    ev.preventDefault();ev.dataTransfer.dropEffect='link';box.classList.add('over');return;
+    ev.preventDefault();ev.dataTransfer.dropEffect=folderDropEffect(ev.dataTransfer);box.classList.add('over');return;
   }
   const pw=!dk&&!dndT&&files&&ev.target.closest&&ev.target.closest('.wg[data-t=photo]');qa('.wg.over').forEach(x=>x!==pw&&x.classList.remove('over'));
-  if(pw){ev.preventDefault();pw.classList.add('over');ev.dataTransfer.dropEffect='link';return}
+  if(pw){ev.preventDefault();pw.classList.add('over');ev.dataTransfer.dropEffect=folderDropEffect(ev.dataTransfer);return}
   qa('.dock.over').forEach(d=>d!==dk&&d.classList.remove('over'));
-  if(dk&&(dndT||files)){ev.preventDefault();dk.classList.add('over');ev.dataTransfer.dropEffect=dndT?'move':'link'}
+  if(dk&&(dndT||files)){ev.preventDefault();dk.classList.add('over');ev.dataTransfer.dropEffect=dndT?'move':folderDropEffect(ev.dataTransfer)}
   else if(dndT){ev.preventDefault();ev.dataTransfer.dropEffect='move'}});
 document.addEventListener('dragleave',ev=>{
   if(!ev.relatedTarget || (folderDragTarget?.contains(ev.target)&&!folderDragTarget.contains(ev.relatedTarget)))clearFolderDrag();

@@ -78,6 +78,8 @@ footer{gap:6px}footer small{flex:1}footer button{padding:0 6px;height:18px;font-
 #files{grid-template-columns:repeat(4,minmax(0,1fr))}
 .file{position:relative;display:grid;justify-items:center;align-content:center;gap:2px;min-height:53px;padding:3px;cursor:grab}
 .file img,.file>.i{width:32px;height:32px;object-fit:contain;text-align:center;font-size:26px}
+.file img,.file>.i,.file span{pointer-events:none}
+.file button{pointer-events:auto}
 .file.sel,.drop #files{outline:1px dashed var(--ac);outline-offset:-2px;border-radius:12px}
 .file span{font-size:10px}.file button{position:absolute;top:2px;right:2px;width:17px;height:17px;background:var(--ink);color:var(--on-file,#888);opacity:0}
 .file:hover button,.file:focus-within button{opacity:1}

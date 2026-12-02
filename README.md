@@ -126,7 +126,7 @@
 
 ## 📦 安装
 
-1. 在 [GitHub Releases](https://github.com/Xueluoa1/xingxu/releases/latest) 下载 Windows 安装程序 `XingXu-1.4.1-Setup.exe`。版本变更见 [更新记录](CHANGELOG.md)。
+1. 在 [GitHub Releases](https://github.com/Xueluoa1/xingxu/releases/latest) 下载对应版本的 Windows 安装程序 `XingXu-<版本号>-Setup.exe`。版本变更见 [更新记录](CHANGELOG.md)。
 2. 运行安装程序，选择安装位置（可选创建桌面快捷方式；开机自启可在星叙「设置」中开启）
 3. 安装后从开始菜单或托盘图标打开「控制中心」进行设置
 
