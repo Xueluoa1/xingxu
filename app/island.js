@@ -7,10 +7,12 @@ function available(p){
   if(!localPath(p))return false;
   try{const st=fs.statSync(p);return st.isFile()||st.isDirectory();}catch{return false;}
 }
+const pathKey=p=>path.normalize(p).replace(/\\+$/,'').toLowerCase();
 class Island{
   constructor({windows,state,display,native,changed,fit,wallpaper,configure,updateHit}){
     this.shelfFocusable=false;this.inputFocusable=false;this.draggingOut=false;this.shelfPress=null;
     this.updateHit=updateHit;
+    this.deliveries=new Map();
     this.serial=0;this.W=windows;this.state=state;this.display=display;this.native=native;this.changed=changed;this.fit=fit;this.wallpaper=wallpaper;this.configure=configure;
     this.bridge=new PeriphBridge(native,()=>{this.send();this.W.cc?.webContents.send('island:status',this.status());},(kind,device)=>{
       if(!this.cfg.alerts)return false;
@@ -67,6 +69,8 @@ class Island{
   }
   release(){
     this.releasePress();
+    for(const delivery of this.deliveries.values())clearTimeout(delivery.timeout);
+    this.deliveries.clear();
     this.shelfFocusable=false;this.inputFocusable=false;this.draggingOut=false;
     this.bridge.stop();clearTimeout(this.cardTimeout);clearTimeout(this.alarm);
     this.noticePanel=false;this.queue=[];this.card=this.full=this.dragOrigin=this.deadline=null;this.generation=(this.generation||0)+1;
@@ -161,13 +165,20 @@ class Island{
     const b=this.win,allow=this.holdingFile||this.shelfFocusable||this.inputFocusable;
     if(b&&!b.isDestroyed()&&b.isFocusable()!==allow)b.setFocusable(allow);
   }
+  cursorInside(pt=screen.getCursorScreenPoint()){
+    const b=this.win;
+    if(!b||b.isDestroyed()||!b.isVisible())return false;
+    const bounds=b.getContentBounds(),zoom=b.webContents.getZoomFactor();
+    const x=(pt.x-bounds.x)/zoom,y=(pt.y-bounds.y)/zoom;
+    return b._hit.rects.some(([l,t,w,h])=>x>=l&&y>=t&&x<l+w&&y<t+h);
+  }
   pressFile(event,gesture){
     const {paths,x,y}=gesture||{},b=this.win;
     if(!this.shelfFocusable||!b.isVisible()||this.holdingFile||!Array.isArray(paths)||!paths.length||paths.length>24||
-       !Number.isFinite(x)||!Number.isFinite(y))return {ok:false,message:'无效的文件选择'};
-    if(!this.native.shelfDragHeld())return {ok:true};
+       !Number.isFinite(x)||!Number.isFinite(y))return {ok:false,hover:this.cursorInside(),message:'无效的文件选择'};
+    if(!this.native.shelfDragHeld())return {ok:true,hover:this.cursorInside()};
     const bounds=b.getContentBounds(),zoom=event.sender.getZoomFactor(),dx=x*zoom,dy=y*zoom;
-    if(dx<0||dy<0||dx>=bounds.width||dy>=bounds.height)return {ok:false,message:'无效的拖放起点'};
+    if(dx<0||dy<0||dx>=bounds.width||dy>=bounds.height)return {ok:false,hover:this.cursorInside(),message:'无效的拖放起点'};
     if(b._ignore){b.setIgnoreMouseEvents(false);b._ignore=false;}
     return new Promise(resolve=>{
       this.shelfPress={paths,x:bounds.x+dx,y:bounds.y+dy,resolve};
@@ -176,7 +187,7 @@ class Island{
   }
   releasePress(){
     if(!this.shelfPress)return;
-    this.shelfPress.resolve({ok:true});this.shelfPress=null;
+    this.shelfPress.resolve({ok:true,hover:this.cursorInside()});this.shelfPress=null;
   }
   async trackFile(pt){
     const press=this.shelfPress;if(!press)return;
@@ -185,14 +196,16 @@ class Island{
     // 先交接给原生拖放。OLE 的嵌套消息循环也可能再次运行命中检测。
     this.shelfPress=null;this.draggingOut=true;
     const b=this.win;
+    let result;
     try{
-      press.resolve({...await this.drag(press.paths),started:true});
+      result=await this.drag(press.paths);
     }catch(err){
       if(process.env.XX_DEBUG)console.warn('[island:drag]',err);
-      press.resolve({ok:false,started:true,message:'无法拖出文件，请重试'});
+      result={ok:false,message:'无法拖出文件，请重试'};
     }finally{
       if(this.win===b){this.draggingOut=false;this.syncFocusable();this.visibility();}
       this.updateHit();
+      press.resolve({...result,started:true,hover:this.win===b&&this.cursorInside()});
     }
   }
   async drag(paths){
@@ -204,14 +217,59 @@ class Island{
     if(!this.native.shelfDragHeld())return {ok:true};
     if(!b.isFocused())b.focus();
     this.updateHit();
-    const handle=b.getNativeWindowHandle();
-    const hwnd=handle.length===8?handle.readBigUInt64LE():BigInt(handle.readUInt32LE());
-    if(await dragFiles(hwnd,chosen.map(i=>i.p))&&this.cfg===cfg){
-      const sent=new Set(chosen);
-      cfg.shelf=cfg.shelf.filter(item=>!sent.has(item));
-      this.changed();
+    const hwnd=this.nativeHandle(b);
+    const desks=[this.W.desk,this.W.deskTop].filter(w=>w&&!w.isDestroyed())
+      .map(w=>({w,id:w.webContents.id}));
+    const token=++this.serial;
+    const delivery={cfg,chosen,pending:new Set(desks.map(d=>d.id)),internal:false,accepted:new Set()};
+    this.deliveries.set(token,delivery);
+    try{
+      for(const {w} of desks)w.webContents.send('relay:shelfStart',{token,count:chosen.length});
+      const targets=desks.map(({w,id})=>[id,this.nativeHandle(w)]);
+      const result=await dragFiles(hwnd,chosen.map(i=>i.p),targets);
+      if(!result?.dropped||this.deliveries.get(token)!==delivery)return {ok:true};
+      delivery.dropped=true;delivery.internal||=!!result.desktop;
+      for(const {w,id} of desks)if(w.isDestroyed())delivery.pending.delete(id);
+      // Chromium may finish the native Drop before its renderer has finished saving icons.
+      // The renderer replies after its drop handler commits; a missing internal receipt consumes nothing.
+      if(delivery.pending.size){
+        delivery.timeout=setTimeout(()=>this.settleDelivery(token,delivery),30000);
+      }else this.settleDelivery(token,delivery);
+    }finally{
+      for(const {w} of desks)if(!w.isDestroyed())w.webContents.send('relay:shelfEnd',{token,dropped:!!delivery.dropped});
+      if(!delivery.timeout)this.deliveries.delete(token);
     }
     return {ok:true};
+  }
+  nativeHandle(b){
+    const h=b.getNativeWindowHandle();
+    return h.length===8?h.readBigUInt64LE():BigInt(h.readUInt32LE());
+  }
+  receipt(sender,token,widget,paths){
+    const d=this.deliveries.get(token);
+    if(!d?.pending.has(sender))return;
+    if(typeof widget==='string'&&paths===null){d.internal=true;return;}
+    if(!d.dropped)return;
+    d.pending.delete(sender);
+    if(widget!==null){
+      d.internal=true;
+      const w=this.state().widgets.find(w=>w.id===widget);
+      if(w&&Array.isArray(paths)){
+        const bound=w.type==='photo'?[w.link]:['launch','folder','organizer'].includes(w.type)?w.items:[];
+        const saved=new Set((bound||[]).filter(i=>typeof i?.p==='string').map(i=>pathKey(i.p)));
+        for(const p of paths.slice(0,24)){
+          if(typeof p==='string'&&saved.has(pathKey(p)))d.accepted.add(pathKey(p));
+        }
+      }
+    }
+    if(!d.pending.size)this.settleDelivery(token,d);
+  }
+  settleDelivery(token,d){
+    clearTimeout(d.timeout);this.deliveries.delete(token);
+    if(this.cfg!==d.cfg)return;
+    const sent=new Set(d.chosen.filter(i=>!d.internal||d.accepted.has(pathKey(i.p))));
+    const remaining=d.cfg.shelf.filter(i=>!sent.has(i));
+    if(remaining.length!==d.cfg.shelf.length){d.cfg.shelf=remaining;this.changed();}
   }
   async action(cmd,arg){
     const cfg=this.cfg,s=this.state();

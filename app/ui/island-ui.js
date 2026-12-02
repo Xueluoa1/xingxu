@@ -238,13 +238,14 @@ async function beginFilePress(p,x,y){
   shelfDragging=true;clearTimeout(leave);overFiles=false;root.classList.remove('drop');
   try{
     const result=await X.islandDrag(selected.has(p)?[...selected]:[p],x,y);
+    if(typeof result?.hover==='boolean')hovering=result.hover;
     if(result?.started){skipClick=true;setTimeout(()=>{skipClick=false;},120);}
     if(!result?.ok)message(result?.message||'无法拖出文件，请重试');
   }catch{message('无法拖出文件，请重试');}
   finally{
     shelfDragging=false;
     if(live.full&&S.island.fullscreen!=='show'&&!live.notice)setOpen(false);
-    else if(!root.matches(':hover'))later();
+    else if(!hovering)later();
   }
 }
 for(const type of ['dragenter','dragover'])root.addEventListener(type,e=>{

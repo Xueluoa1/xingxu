@@ -12,7 +12,7 @@ namespace XingXu
 {
     static class App
     {
-        public const string Name = "星叙", Version = "1.4.5", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
+        public const string Name = "星叙", Version = "1.4.6", Exe = "XingXu.exe", Author = "雪落a", Site = "xueluo.online", Url = "https://xueluo.online";
         public const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\XingXu";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunApproved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";

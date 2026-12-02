@@ -103,7 +103,28 @@ addEventListener('pointercancel',()=>{
 });
 
 // 收纳盒只保存文件路径。图标读取期间窗口可能收到新的插件状态。
-function addBoxFiles(id,files){return addBoxPaths(id,files.map(file=>X.pathOf(file)))}
+let shelfDelivery=null;
+X.on('shelfStart',({token,count})=>{shelfDelivery={token,count};});
+X.on('shelfEnd',async ({token,dropped})=>{
+  if(shelfDelivery?.token!==token)return;
+  const delivery=shelfDelivery;shelfDelivery=null;
+  if(!dropped)return;
+  let accepted=[];
+  try{accepted=await delivery.job||[];}catch{ /* 未完成保存的路径继续暂存。 */ }
+  finally{X.shelfReceipt(token,delivery.widget??null,accepted);}
+});
+function receiveFiles(id,files,apply){
+  const delivery=shelfDelivery;
+  if(delivery){
+    delivery.widget=id;
+    X.shelfReceipt(delivery.token,id,null);
+  }
+  const paths=files.map(file=>X.pathOf(file)).filter(Boolean);
+  const job=apply(paths);
+  if(delivery)delivery.job=job;
+  return job;
+}
+function addBoxFiles(id,files){return receiveFiles(id,files,paths=>addBoxPaths(id,paths))}
 async function addBoxPaths(id,paths){
   paths=[...new Set(paths.filter(Boolean))];
   const initial=findW(id);
@@ -125,6 +146,7 @@ async function addBoxPaths(id,paths){
   }
   if(added){remount(box);save();if(box.type==='folder')syncFolder()}
   toast(added?IC.add:IC.warn,added?`已添加 ${added} 项到${name}`:paths.length?`这些项目已在${name}中`:'无法读取拖入项目的本地路径');
+  return paths.filter(p=>seen.has(key(p)));
 }
 function openBoxItem(button){
   const box=findW(button.closest('.wg').dataset.id);
@@ -249,7 +271,10 @@ document.addEventListener('dragover',ev=>{
     ev.preventDefault();ev.dataTransfer.dropEffect=folderDropEffect(ev.dataTransfer);box.classList.add('over');return;
   }
   const pw=!dk&&!dndT&&files&&ev.target.closest&&ev.target.closest('.wg[data-t=photo]');qa('.wg.over').forEach(x=>x!==pw&&x.classList.remove('over'));
-  if(pw){ev.preventDefault();pw.classList.add('over');ev.dataTransfer.dropEffect=folderDropEffect(ev.dataTransfer);return}
+  if(pw){
+    const multiple=(shelfDelivery?.count||0)>1||Array.from(ev.dataTransfer.items||[]).filter(i=>i.kind==='file').length>1;
+    ev.preventDefault();pw.classList.toggle('over',!multiple);ev.dataTransfer.dropEffect=multiple?'none':folderDropEffect(ev.dataTransfer);return;
+  }
   qa('.dock.over').forEach(d=>d!==dk&&d.classList.remove('over'));
   if(dk&&(dndT||files)){ev.preventDefault();dk.classList.add('over');ev.dataTransfer.dropEffect=dndT?'move':folderDropEffect(ev.dataTransfer)}
   else if(dndT){ev.preventDefault();ev.dataTransfer.dropEffect='move'}});
@@ -267,22 +292,40 @@ document.addEventListener('drop',async ev=>{
   if(box&&!dndT){
     const files=dndT?[]:[...ev.dataTransfer.files];
     dndT=null;dndInside=false;reportHit(true);
-    if(files.length)await addBoxFiles(box.dataset.id,files);
+    await addBoxFiles(box.dataset.id,files);
     return;
   }
   const pw=!dk&&!dndT&&ev.target.closest&&ev.target.closest('.wg[data-t=photo]');
-  if(pw&&ev.dataTransfer.files.length){const w=findW(pw.dataset.id),p=X.pathOf(ev.dataTransfer.files[0]);
-    if(p){w.link=await linkOf(p);remount(w);save();toast(IC.add,`已绑定「${esc(w.link.n)}」，双击相框即可打开`)}else toast(IC.warn,'无法绑定该项目（如「此电脑」请用系统功能入口插件）');
+  if(pw){
+    const files=[...ev.dataTransfer.files],id=pw.dataset.id;
+    await receiveFiles(id,files,async paths=>{
+      if(files.length>1||(shelfDelivery?.count||0)>1){toast(IC.warn,'相框仅支持绑定单个项目');return [];}
+      const link=await linkOf(paths[0]),w=findW(id);
+      if(w?.type!=='photo'||!link){toast(IC.warn,'无法绑定该项目（如「此电脑」请用系统功能入口插件）');return [];}
+      w.link=link;remount(w);save();toast(IC.add,`已绑定「${esc(link.n)}」，双击相框即可打开`);return [link.p];
+    });
     dndInside=false;reportHit();return}
   if(dk){const w=findW(dk.closest('.wg').dataset.id);w.items=w.items||[];let at=dockIndex(dk,ev);
-    if(dndT){const src=findW(dndT.wid),[it]=src.items.splice(dndT.i,1);if(src===w&&dndT.i<at)at--;w.items.splice(at,0,it);if(src!==w)remount(src);dndT=null}
-    else if(ev.dataTransfer.files.length){
-      const fl=[...ev.dataTransfer.files];let n=0,skip=0;
-      for(const f of fl){const p=X.pathOf(f);if(!p){skip++;continue}
-        if(w.items.some(x=>x.p&&x.p.toLowerCase()===p.toLowerCase())){skip++;continue}
-        const name=p.split(/[\\/]/).pop().replace(/\.(lnk|url)$/i,'')||p;
-        w.items.splice(at++,0,{n:name,p,...await itemIcon(p)});n++}
-      toast(IC.add,n?`已添加 ${n} 个快捷方式${skip?`，${skip} 个已存在或不是文件`:''}`:'这些项目已在 Dock 中，或不是文件（如「此电脑」请用系统功能入口插件）')}
-    remount(w);save()}
+    if(dndT){const src=findW(dndT.wid),[it]=src.items.splice(dndT.i,1);if(src===w&&dndT.i<at)at--;w.items.splice(at,0,it);if(src!==w)remount(src);dndT=null;remount(w);save()}
+    else{
+      const files=[...ev.dataTransfer.files];
+      await receiveFiles(w.id,files,async paths=>{
+        const known=new Set(w.items.map(i=>i.p?.toLowerCase())),links=[];
+        for(const p of paths)if(!known.has(p.toLowerCase())){
+          known.add(p.toLowerCase());
+          const n=p.split(/[\\/]/).pop().replace(/\.(lnk|url)$/i,'')||p;
+          links.push({n,p,...await itemIcon(p)});
+        }
+        const dock=findW(w.id);
+        if(dock?.type!=='launch')return [];
+        dock.items??=[];
+        const present=new Set(dock.items.map(i=>i.p?.toLowerCase()));
+        const fresh=links.filter(i=>!present.has(i.p.toLowerCase()));
+        if(fresh.length){dock.items.splice(at,0,...fresh);remount(dock);save();}
+        const skip=files.length-fresh.length;
+        toast(IC.add,fresh.length?`已添加 ${fresh.length} 个快捷方式${skip?`，${skip} 个已存在或不是文件`:''}`:'这些项目已在 Dock 中，或不是文件（如「此电脑」请用系统功能入口插件）');
+        return paths.filter(p=>dock.items.some(i=>i.p?.toLowerCase()===p.toLowerCase()));
+      });
+    }}
   else if(dndT){removeWithUndo('item',{id:dndT.wid,path:dndT.path},'已从快捷启动移除');dndT=null}
   dndInside=false;reportHit()});

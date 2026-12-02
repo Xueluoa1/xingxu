@@ -440,9 +440,9 @@ function dismissFolder(b) {
 function hitLoop() {
   const pt = screen.getCursorScreenPoint();
   for (const k of ['desk', 'deskTop', 'bar', 'island']) {
-    if(k==='island'&&island?.holdingFile){
+    if(k==='island'&&island?.shelfPress){
       island.trackFile(pt);
-      continue;
+      if(island.shelfPress)continue;
     }
     const b = W[k]; if (!b || b.isDestroyed() || !b.isVisible()) continue;
     const bb = b.getBounds(), x = pt.x - bb.x, y = pt.y - bb.y, h = b._hit;
@@ -453,7 +453,7 @@ function hitLoop() {
       if (!inside && down && b._folderButton === false) dismissFolder(b);
       b._folderButton = down;
     } else b._folderButton = undefined;
-    const want = h.capture || (inside && h.rects.some(r => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]));
+    const want = k==='island' ? island.cursorInside(pt) : h.capture || (inside && h.rects.some(r => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]));
     if (want === !b._ignore) continue;
     b._ignore = !want;
     if (want) b.setIgnoreMouseEvents(false); else b.setIgnoreMouseEvents(true, { forward: true });
@@ -815,6 +815,9 @@ ipcMain.on('island:configure',(e,{key,value})=>{
 function trusted(e,...roles){
   return e.senderFrame===e.sender.mainFrame&&roles.some(k=>W[k]?.webContents===e.sender);
 }
+ipcMain.on('island:drop-receipt',(e,token,widget,paths)=>{
+  if(trusted(e,'desk','deskTop'))island?.receipt(e.sender.id,token,widget,paths);
+});
 ipcMain.handle('edit:remove',(e,kind,arg={})=>{
   if(!trusted(e,'desk','deskTop','cc','island')||!arg||typeof arg!=='object')return false;
   const owner=e.sender.id;let restore;
