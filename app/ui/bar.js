@@ -11,7 +11,7 @@ function render(){
   if(S.on.tbw)S.tbw.forEach(w=>{
     if(w.type==='lyric'&&!S.on.tlyric)return;
     const e=document.createElement('div');e.className='tw';e.dataset.id=w.id;e.dataset.t=w.type;
-    e.style.setProperty('--tc',twColor(w));e.style.setProperty('--bo',w.bo/100);e.style.setProperty('--tf',`"${w.font}"`);e.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null));
+    e.style.setProperty('--tc',twColor(w));e.style.setProperty('--bo',w.bo/100);e.style.setProperty('--tf',`"${w.font}"`);e.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null,S.on.tb?S.tb.c1:null));
     if(w.width)e.style.width=w.width+'px';
     const ic=`<i class="i">${TWTYPES[w.type].ic}</i>`,f=w.form;let h='';
     switch(w.type){
@@ -47,12 +47,11 @@ function update(){
 function onLine(){
   const i=LIVE.lines.length?curLyricIndex():-1;
   const m=LIVE.media;
-  if(i>=0){const st=LIVE.lines[i].t,en=(LIVE.lines[i+1]||{t:m&&m.dur>0?m.dur:st+5}).t,t=mediaPos()+(S.ly.offset||0);
-    const p=Math.min(100,Math.max(0,(t-st)/Math.max(.5,en-st)*115));document.querySelectorAll('.tlyr.hl span').forEach(e=>e.style.setProperty('--p',p+'%'))}
-  if(i===curLine)return;curLine=i;
+  if(i===curLine){document.querySelectorAll('.tlyr>span').forEach(el=>karaoke(el,LIVE.lines[i]));return;}
+  curLine=i;
   const txt=i>=0?LIVE.lines[i].x:m?`${m.title}${m.artist?' - '+m.artist:''}`:'星叙 · 让旋律被看见';
   document.querySelectorAll('.tlyr').forEach(b=>{
-    const sp=document.createElement('span');sp.textContent=txt;b.innerHTML='';b.appendChild(sp);
+    const sp=document.createElement('span');sp.textContent=txt;b.innerHTML='';b.appendChild(sp);karaoke(sp,LIVE.lines[i]);
     requestAnimationFrame(()=>{const over=sp.scrollWidth-b.clientWidth;if(over>4){sp.classList.add('long');sp.style.setProperty('--mx',-over-6+'px');sp.style.setProperty('--md',Math.max(4,over/22+3)+'s')}});
   });
 }
@@ -76,6 +75,6 @@ document.addEventListener('click',async ev=>{
   X.send('main','cc',w.type==='notify'?'home':'tbw:'+w.id);
 });
 document.addEventListener('contextmenu',ev=>{ev.preventDefault();const e=ev.target.closest('.tw');X.send('main','cc',e?'tbw:'+e.dataset.id:'tbw')});
-window.onLive=k=>{if(k==='env'){render();return}if(k==='lyrics')curLine=-2;update()};
+window.onLive=k=>{if(k==='env'){render();return}if(k==='media'||k==='cover')document.querySelectorAll('.tw[data-t=lyric]').forEach(el=>el.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null,S.on.tb?S.tb.c1:null)));if(k==='lyrics')curLine=-2;update()};
 X.onState(s=>{S=s;render()});
 render();

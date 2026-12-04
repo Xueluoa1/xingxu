@@ -74,7 +74,7 @@ function defState() {
     tb: { fill: 'solid', c1: '#2a1f6e', c2: '#7a3e8e', angle: 90, op: 60, style: 'classic', ac: '#6c5ce7' },
     tbOff: { l: 0, r: 0 },
     tbw: [t('weather', 'right'), t('lyric', 'right', 240), t('sys', 'right')],
-    ly: { mode: 'full', fs: 15, c: null, hc: null, op: 100, top: false, align: 'left', effects: { scroll: true, fade: true, hl: true }, offset: 0 },
+    ly: defLyricDefaults(),
     clock: { h24: true, sec: true },
     sysItems: { cpu: true, mem: true, disk: true, net: true },
     todos: [{ id:uid(), t: '右键桌面插件，切换样式或调整大小', d: false }, { id:uid(), t: '把桌面快捷方式拖进快捷启动 Dock', d: false }],
@@ -88,14 +88,19 @@ const TBW_REMOVED = ['music', 'quick'];
 const TB_PRESET = require('./ui/taskbar-presets');
 const TB_STYLE_MAP = { neu: 'classic', mono: 'dark', indigo: 'sand' };
 const validPresets = new Set([...Object.keys(TB_PRESET), 'neu', 'mono']);
+function defLyricDefaults(){return { mode: 'full', fs: 15, c: null, hc: null, op: 100, top: false, align: 'left', coverColor:false, trans:true, effects: { scroll: true, fade: true, hl: true, glow:true }, offset: 0 };}
 function migrate(o) {
   const todoIds=new Set();
   for(const todo of o.todos||[]){
     if(typeof todo.id!=='string'||!todo.id||todoIds.has(todo.id))todo.id=require('crypto').randomUUID();
     todoIds.add(todo.id);
   }
+  o.ly={...defLyricDefaults(),...o.ly};
+  o.ly.coverColor=o.ly.coverColor===true;o.ly.trans=typeof o.ly.trans==='boolean'?o.ly.trans:true;
+  o.ly.effects={...defLyricDefaults().effects,...o.ly.effects};
+  o.ly.effects.glow=typeof o.ly.effects.glow==='boolean'?o.ly.effects.glow:true;
   o.on.island=o.on.island===true;
-  o.island=islandState.settings(o.island||{},validPresets);
+  o.island=islandState.settings(o.island||{},validPresets,IMG);
   if (!validPresets.has(o.preset)) o.preset = 'sand';
   for (const w of o.widgets || []) {
     if (w?.s?.preset != null && !validPresets.has(w.s.preset)) w.s.preset = 'sand';
@@ -125,12 +130,12 @@ function loadState() {
 }
 // 上传与窗口提交配置是两条 IPC。先保护新图，直到引用已落盘；中途退出留下的图在下次启动时回收。
 const pendingImages = new Set();
-const managedImageExtension = /\.(jpe?g|png|gif|bmp|webp|avif|ico)$/i;
+const managedImageExtension = /\.(jpe?g|png|gif|bmp|webp|avif|apng|svg|ico)$/i;
 let lastImageRefs;
 function collectImages() {
   if (!imageCleanupEnabled || !Array.isArray(S.widgets) || !S.settings) return;
   const refs = new Set();
-  for (const value of [S.settings.frostImg, ...S.widgets.map(w => w?.s?.img)]) {
+  for (const value of [S.settings.frostImg, ...S.widgets.map(w => w?.s?.img), ...(S.island?.customStickers||[]).map(x=>x.src)]) {
     if (typeof value !== 'string' || !value) continue;
     const file = /^file:/i.test(value) ? fileURLToPath(value) : path.resolve(IMG, value);
     if (path.dirname(file).toLowerCase() === IMG.toLowerCase()) refs.add(path.basename(file).toLowerCase());
@@ -167,7 +172,8 @@ function saveState() {
 }
 
 function islandView(s){
-  return {preset:s.preset,island:s.island,todos:s.todos,settings:{city:s.settings.city},ly:{offset:s.ly.offset}};
+  const {mailboxes:_,...isl}=s.island;
+  return {preset:s.preset,island:isl,todos:s.todos,settings:{city:s.settings.city},ly:s.ly};
 }
 function broadcast(ch, data, exceptWc) {
   for(const [role,b] of Object.entries(W)){
@@ -224,7 +230,7 @@ async function makeWallImage(src,id,slot){
 }
 let wallDemand='';
 function updateWallpaperDemand(){
-  const wanted=new Set(),glass=p=>['glass','glass2','amber'].includes(p);
+  const wanted=new Set(),glass=p=>['glass','glass2','amber','liquid'].includes(p);
   if(S.settings.frost!==false&&!S.settings.frostImg){
     if(S.widgets.some(w=>visibleWidget(w)&&!w.s.img&&glass(w.s.preset||S.preset)))wanted.add(deskDisplay().id);
     if(S.on.island&&!S.island.bg&&glass(S.island.preset||S.preset))wanted.add(islandDisplay().id);
@@ -438,6 +444,7 @@ function dismissFolder(b) {
   if (b._hit.folder && !b._folderPicker) b.webContents.send('relay:dismissFolder', b._hit.folder);
 }
 function hitLoop() {
+  if(island?.coach&&N.coachEscape())island.finishCoach(false);
   const pt = screen.getCursorScreenPoint();
   for (const k of ['desk', 'deskTop', 'bar', 'island']) {
     if(k==='island'&&island?.shelfPress){
@@ -531,6 +538,12 @@ function sysLoop() {
 
 /* ---------------- 媒体（SMTC 助手） ---------------- */
 let media = null, mediaProc = null, mediaKey = '';
+const coverSamples=new Map();
+let coverSession=Date.now();
+function clearMediaCover(){
+  // SMTC reuses the same local image files across playback sessions.
+  coverSession++;coverSamples.clear();
+}
 let ccPage='home',mediaRetry=null;
 function needsMedia(){
   return !quitting && (S.on.island&&S.island.music || S.widgets.some(w=>visibleWidget(w)&&(w.type==='music'||w.type==='lyrics')) ||
@@ -542,7 +555,7 @@ function syncMedia(){
   clearTimeout(mediaRetry);mediaRetry=null;
   if(!mediaProc&&!media&&!lyr.key)return;
   const child=mediaProc;mediaProc=null;child?.kill();
-  media=null;mediaKey='';clock=null;hint=null;tl=null;lyr={key:'',list:[],idx:0};
+  clearMediaCover();media=null;mediaKey='';clock=null;hint=null;tl=null;lyr={key:'',list:[],idx:0};
   broadcast('media',null);sendLyrics();
 }
 function startMedia() {
@@ -559,7 +572,7 @@ function startMedia() {
   child.on('error',e=>{if(DEBUG)console.log('[media]',e.message);});
   child.once('close',()=>{
     if(mediaProc!==child)return;
-    mediaProc=null;
+    clearMediaCover();mediaProc=null;
     if(needsMedia())mediaRetry=setTimeout(()=>{mediaRetry=null;syncMedia();},3000);
   });
 }
@@ -573,8 +586,9 @@ function onMediaLine(l) {
     return;
   }
   const m = o.media;
+  if(media?.thumbUrl&&!m?.thumb)clearMediaCover();
   if (!m) { if (media) { media = null; mediaKey = ''; seekHint=null;clock=null; broadcast('media', null); } return; }
-  m.thumbUrl = m.thumb ? pathToFileURL(m.thumb).href + '?t=' + encodeURIComponent(m.title + m.artist) : '';
+  m.thumbUrl = m.thumb ? pathToFileURL(m.thumb).href + '?t=' + encodeURIComponent(m.title + m.artist) + '&session=' + coverSession : '';
   smoothMedia(m);
   media = m;
   broadcast('media', m);
@@ -647,10 +661,10 @@ async function findLyrics(m) {
     for (const s of songs) {
       if (lyr.key !== key) return;
       try {
-        const l = await getJSON('https://music.163.com/api/song/lyric?lv=1&kv=1&tv=-1&id=' + s.id);
-        const t = l.lrc && l.lrc.lyric;
+        const l = await getJSON('https://music.163.com/api/song/lyric?lv=-1&kv=-1&tv=-1&yv=-1&id=' + s.id);
+        const t = l.yrc?.lyric || l.lrc?.lyric;
         if (lyr.key !== key) return;
-        if (t && /\[\d+:\d+/.test(t)) { lyr.list.push({ src: '网易云音乐 · ' + s.name + ' - ' + (s.artists || []).map(a => a.name).join('/'), lrc: t }); if (lyr.list.length === 1) sendLyrics(); }
+        if (t && /\[\d+[:,]\d+/.test(t)) { lyr.list.push({ src: '网易云音乐 · ' + s.name + ' - ' + (s.artists || []).map(a => a.name).join('/'), tr:l.tlyric?.lyric||'', lrc: t }); if (lyr.list.length === 1) sendLyrics(); }
       } catch (_) {}
       if (lyr.list.length >= 3) break;
     }
@@ -667,7 +681,7 @@ async function findLyrics(m) {
 }
 function lyricsPayload() {
   const c = lyr.list[lyr.idx];
-  return { key: lyr.key, lrc: c ? c.lrc : '', src: c ? c.src : '', idx: lyr.idx, total: lyr.list.length, searching: !!lyr.key && !c };
+  return { key: lyr.key, lrc: c ? c.lrc : '', tr:c?.tr||'', src: c ? c.src : '', idx: lyr.idx, total: lyr.list.length, searching: !!lyr.key && !c };
 }
 function sendLyrics(){broadcast('lyrics',lyricsPayload());}
 
@@ -801,13 +815,13 @@ function shortcuts() {
 }
 
 /* ---------------- IPC ---------------- */
-function resetIsland(){ S.island={...islandState.defIsland(),shelf:S.island.shelf};S.on.island=true;applyState(null); }
+function resetIsland(){ S.island={...islandState.defIsland(),shelf:S.island.shelf,customStickers:S.island.customStickers,mailboxes:S.island.mailboxes};S.on.island=true;applyState(null); }
 ipcMain.on('island:configure',(e,{key,value})=>{
-  if(e.sender!==W.cc?.webContents)return;
+  if(!trusted(e,'cc'))return;
   if(key==='reset'){resetIsland();return;}
   if(key==='enabled')S.on.island=value===true;
-  else if(Object.hasOwn(S.island,key)&&!['shelf','timer'].includes(key)){
-    const clean=islandState.settings({...S.island,[key]:value},validPresets);
+  else if(Object.hasOwn(S.island,key)&&!['shelf','timer','mailboxes','customStickers'].includes(key)){
+    const clean=islandState.settings({...S.island,[key]:value},validPresets,IMG);
     S.island[key]=clean[key];
   }else return;
   applyState(e.sender);
@@ -857,6 +871,16 @@ ipcMain.on('island:todos',e=>{
   island.noticePanel=true;island.visibility();
   const b=W.island,open=()=>{if(W.island===b)b.webContents.send('relay:focusTodos');};
   if(b.webContents.isLoading())b.webContents.once('did-finish-load',open);else open();
+});
+// Share the first interested renderer's 48px canvas sample across desktop, bar and island.
+ipcMain.handle('cover:seed',(e,url)=>{
+  if(!trusted(e,'desk','deskTop','bar','island','cc')||!media?.thumbUrl||url!==media.thumbUrl)return null;
+  if(!coverSamples.has(url)){
+    const job=e.sender.executeJavaScript('CoverColor.sample('+JSON.stringify(url)+')').then(seed=>
+      typeof seed==='string'&&/^#[0-9a-f]{6}$/i.test(seed)?seed:null).catch(()=>{coverSamples.delete(url);return null;});
+    coverSamples.set(url,job);if(coverSamples.size>16)coverSamples.delete(coverSamples.keys().next().value);
+  }
+  return coverSamples.get(url);
 });
 ipcMain.on('state:get', e => { e.returnValue = e.sender===W.island?.webContents?islandView(S):S; });
 ipcMain.on('state:set', (e, s, followGlobal) => {
@@ -929,8 +953,8 @@ ipcMain.on('media:cmd', (e, c) => {
   // 先按预期状态显示，播放器的状态上报可能晚十秒左右
   if (c === 'play' && media) { hint = { key: media.title + '|' + media.artist, playing: !media.playing, until: Date.now() + 15000 }; const m = { ...media, upd: 0 }; smoothMedia(m); media = m; broadcast('media', m); }
 });
-ipcMain.handle('lyric:bind', (_e, text) => {
-  if (!lyr.key) return false;
+ipcMain.handle('lyric:bind', (e, text) => {
+  if (!trusted(e,'cc') || !lyr.key || typeof text!=='string' || !text.trim() || Buffer.byteLength(text,'utf8')>2*1024*1024) return false;
   fs.writeFileSync(lrcFile(lyr.key), text, 'utf8');
   lyr.list.unshift({ src: '本地绑定', lrc: text }); lyr.idx = 0; sendLyrics(); return true;
 });
@@ -982,13 +1006,13 @@ ipcMain.handle('cfg:import', async e => {
     if (o.v !== 1 || !Array.isArray(o.widgets) || !o.settings) return false;
     const next = migrate(o);
     await refreshOrganizerIcons(next);
-    undo.clear();S = next;
+    undo.clear();S = next;island?.pruneMailSecrets();
     imageCleanupEnabled = true;
     applyState(null);
     return true;
   } catch (_) { return false; }
 });
-ipcMain.handle('cfg:reset', () => { undo.clear();S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
+ipcMain.handle('cfg:reset', () => { undo.clear();island?.clearMailSecrets();S = defState(); fps?.history.load(); imageCleanupEnabled = true; applyState(null); return true; });
 function sendFps(){
   let summary;
   for(const key of ['desk','deskTop','cc','island']){
@@ -1019,15 +1043,23 @@ app.whenReady().then(async () => {
   fps=new (require('./fps'))(path.join(UD,'fps'),()=>S,sendFps,()=>fullscreen.desk,saveState);
 
 
-  island=new (require('./island'))({windows:W,state:()=>S,native:N,updateHit:hitLoop,
+  island=new (require('./island'))({windows:W,state:()=>S,native:N,updateHit:hitLoop,tempDir:TMP,imageDir:IMG,pendingImages,
     display:islandDisplay, wallpaper:()=>S.settings.frost===false?'':S.settings.frostImg||walls.get(islandDisplay().id)?.url||'',
     configure:(key,value)=>{if(key==='reset')resetIsland();else if(key==='settings')openCC('island');else if(key==='hide')toggle('island');else{S.island[key]=value;applyState(null);}},
-    changed:()=>{saveState();broadcast('state',S);},fit:fitDesktopLayer});
+    changed:kind=>{if(kind==='images')lastImageRefs=undefined;saveState();broadcast('state',S);},fit:fitDesktopLayer});
+  island.pruneMailSecrets();
   shortcuts();
 
   applyState(null);
   if (!HIDDEN) openCC();
-  setInterval(hitLoop, 33);
+  let osdTick=0;
+  setInterval(()=>{
+    hitLoop();
+    if(!S.on.island||!S.island.osdAlerts||island.sleeping)return;
+    osdTick=(osdTick+1)%28;
+    if(osdTick%4===0)island.pollLocks();
+    if(osdTick%14===0)island.pollAudio();
+  },33);
   setInterval(placeBar, 1000);
   setInterval(fullLoop, 1500);
   setInterval(()=>{const key=JSON.stringify(displayList());if(key!==lastDisplays){lastDisplays=key;broadcast('env',env());}},3000);
@@ -1041,6 +1073,10 @@ app.whenReady().then(async () => {
   screen.on('display-metrics-changed', (_e, _d, m) => { if (m.some(x => x === 'bounds' || x === 'scaleFactor' || x === 'rotation')) onDisplays(); else { placeDesk(); placeBar(); } });
   screen.on('display-added', onDisplays);
   screen.on('display-removed', onDisplays);
+  for(const [block,start,end] of [['lock','lock-screen','unlock-screen'],['sleep','suspend','resume']]){
+    powerMonitor.on(start,()=>island.power(true,block));
+    powerMonitor.on(end,()=>island.power(false,block));
+  }
   powerMonitor.on('resume', ()=>{healTaskbar();island.finishTimer();island.checkFull();});
   powerMonitor.on('unlock-screen', healTaskbar);
 });

@@ -73,14 +73,32 @@ function confirmAgain(button,label){
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
   if(x=q('[data-city-refresh]')){refreshCity(x.closest('.set').querySelector('[data-city]'));return;}
+  if(x=q('[data-sticker]')){applyKey('island.sticker',x.dataset.sticker);renderPage();return;}
   if(x=q('[data-island]')){await islandSettingAction(x);return;}
+  if(x=q('[data-mb-toggle]')){
+    const id=x.dataset.mbToggle,m=S.island.mailboxes?.find(i=>i.id===id);
+    if(m){await X.island('mail-toggle',{id,enabled:!m.enabled});S=X.getState();renderPage();}
+    return;
+  }
+  if(x=q('[data-mb-test]')){
+    const id=x.dataset.mbTest;x.disabled=true;x.textContent='验证中…';
+    try{const r=await X.island('mail-test',id);toast(r?.ok?IC.check:IC.warn,r?.ok?'邮箱只读连接正常 ✓':esc(r?.error||'连接测试未通过'));}
+    finally{if(x.isConnected){x.disabled=false;x.textContent='测试连接';}}
+    return;
+  }
+  if(x=q('[data-mb-del]')){
+    if(!confirmAgain(x,'确认移除？'))return;
+    const r=await X.island('mail-remove',x.dataset.mbDel);
+    if(r?.ok){S=X.getState();renderPage();toast(IC.del,'已移除该邮箱并清除本机授权码');}
+    return;
+  }
   if(x=q('[data-imode]')){
     const k=x.dataset.imode,old=S.island.contents;
     const list=old.includes(k)?old.filter(v=>v!==k):[...old,k];
     if(!list.length){toast(IC.warn,'请至少保留一项胶囊内容');return;}
     applyKey('island.contents',list);renderPage();return;
   }
-  if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');if(k==='on.tb')setTimeout(renderPage,600);return}
+  if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='island.otpAlerts'){if(!S.island.otpAlerts){openOtpSafetyModal();return;}applyKey(k,false);renderPage();return;}if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');if(k==='on.island'&&page==='island')paintMailStatuses();if(k==='on.tb')setTimeout(renderPage,600);return}
   if(x=q('.seg b')){const k=x.parentElement.dataset.seg;let v=x.dataset.v;if(k==='clock.h24')v=v==='true';if(k==='tb.fill'&&v!==S.tb.fill)S.tb.op=v==='clear'?0:60;applyKey(k,v);renderPage();if(k==='w.fit'&&v==='cover'&&curW().s.img)openCrop(curW());return}
   if(x=q('[data-ck]')){const k=x.dataset.ck;applyKey(k,!getP(k));renderPage();return}
   if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='island'){applyKey('island.preset',v);renderPage();return;}if(x.dataset.pre==='global'){S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
@@ -198,7 +216,7 @@ window.onLive=k=>{
   if(k==='weather')paintCities();
   if(k==='fps'||k==='env')updateFpsPage();
   if(k==='media'){const m=LIVE.media,nk=m?m.title+'|'+m.artist+'|'+m.playing+'|'+m.thumbUrl:'';if(nk!==mKey){mKey=nk;if(page==='home'||page==='music')rerender()}}
-  if(k==='lyrics'&&page==='music')rerender();
+  if((k==='lyrics'||k==='cover')&&page==='music')rerender();
   if(k==='env'&&(page==='taskbar'||page==='tbw'||page==='home'||page==='widgets'||page==='island'))rerender();
 };
 X.onState(s=>{S=s;applyTheme();rerender()});

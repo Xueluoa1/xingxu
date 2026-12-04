@@ -105,6 +105,7 @@ while ($true) {
       }
     }
   }
+  if (-not $o.media) { $lastKey = ''; $thumb = '' }
   [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
   Start-Sleep -Milliseconds 1000

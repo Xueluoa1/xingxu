@@ -1,20 +1,44 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; font-src 'self'">
-<title>星叙 · 灵动岛</title><link rel="stylesheet" href="island.css"></head>
+<title>星叙 · 灵动岛</title><link rel="stylesheet" href="island.css"><link rel="stylesheet" href="island-cards.css"></head>
 <body><div id="stage"><main id="island" aria-label="灵动岛">
+<div id="stripBridge" hidden aria-hidden="true"></div>
+<svg class="notch-ear ear-a" viewBox="0 0 16 16" aria-hidden="true"><path/></svg><svg class="notch-ear ear-b" viewBox="0 0 16 16" aria-hidden="true"><path/></svg>
 <div id="surface" aria-hidden="true"><div id="frost"></div></div>
 <div id="content">
-<button id="cap" aria-label="灵动岛胶囊"><span id="badge"></span><span id="first"></span><small id="second"></small><span id="timerChip" hidden></span></button>
+<button id="cap" aria-label="灵动岛胶囊"><span id="capInner"><span id="badge"></span><span id="first"></span><small id="second"></small><span id="timerChip" hidden></span></span></button>
+<button id="capCycle" hidden type="button" title="点击切换下一项信息" aria-label="切换下一项信息"></button>
 <div id="drawer" hidden>
-<nav aria-label="功能分页"><button data-tab="music">♪ 实况</button><button data-tab="shelf">▱ 中转 <span id="count"></span></button><button data-tab="devices">ϟ 外设</button><button data-tab="focus">✓ 专注</button><button id="fold" title="收起" aria-label="收起">×</button></nav>
-<section id="music" class="split">
-<div class="bento player"><div class="track"><span id="album"></span><div><b id="song"></b><small id="artist"></small></div></div><p id="line"></p>
-<progress data-seek id="position" max="1" value="0" aria-label="播放进度"></progress><div class="playerFoot"><small id="times"></small><div class="controls"><button data-media="prev" title="上一首"><i class="i">&#xE892;</i></button><button data-media="play" id="play"></button><button data-media="next" title="下一首"><i class="i">&#xE893;</i></button></div></div></div>
-<div class="tiles"><button class="bento tile" id="fpsTile" title="打开帧率监控"><small>游戏帧率 ↗</small><b id="fpsValue"></b></button><div class="bento tile"><small id="weatherLabel">天气</small><b id="weatherValue"></b></div><div class="bento tile"><small>下行网速</small><b id="netValue"></b></div><button class="bento tile" id="deviceTile" title="查看外设"><small id="deviceLabel"></small><b id="deviceValue"></b></button></div>
+<div id="deck" hidden>
+<header><span id="deckLabel"></span><button id="dockLink" hidden></button></header>
+<article data-page="music">
+<div class="record"><img id="recordCover" alt="" hidden></div><div class="deck-copy"><h2 id="deckSong"></h2><small id="deckArtist"></small><p id="deckLyric"></p><small id="deckTrans"></small></div>
+<div class="card-foot"><small id="deckTime"></small><div class="deck-controls"><button data-media="prev" aria-label="上一首">◂</button><button data-media="play" id="deckPlay" aria-label="播放或暂停">Ⅱ</button><button data-media="next" aria-label="下一首">▸</button><button id="deckVolume" aria-label="系统音量"><i class="i">&#xE767;</i></button></div></div>
+<progress class="beam" id="deckSeek" data-seek max="1" value="0" aria-label="音乐进度"></progress></article>
+<article data-page="hardware" hidden><div class="deck-copy"><h2 id="hwRead"></h2><p id="hwFps"></p><small id="hwRate"></small></div>
+<div class="instruments"><div><svg class="dial" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="19"/><circle cx="23" cy="23" r="19" pathLength="100"/></svg><small id="gaugeCpu"></small></div><div><svg class="dial" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="19"/><circle cx="23" cy="23" r="19" pathLength="100"/></svg><small id="gaugeMem"></small></div></div>
+<svg class="spark" viewBox="0 0 100 40" aria-label="最近 18 次 CPU 采样"><polyline pathLength="1"/></svg><div class="beam meter"><i></i></div></article>
+<article data-page="weather" hidden><div class="deck-copy"><h2 id="deckWx"></h2><p id="deckSun"></p><small id="sunHours"></small></div><div class="sun-disc"></div><div class="forecast-bars" aria-label="多日最高温趋势"></div><div class="beam horizon"><i></i></div></article>
+<article data-page="focus" hidden><div class="deck-copy"><h2 id="deckClock"></h2><button id="firstTodo"></button><div id="cliTodos"></div></div><div class="quick-timer"><button data-quick="25">25′</button><button data-quick="15">15′</button><button data-quick="5">5′</button><button id="deckTimer"></button><button id="deckResetTimer" hidden>重置</button></div><div class="beam meter"><i></i></div></article>
+<article data-page="shelf" hidden><div class="shelf-fan"></div><div class="dock-tools"><button id="dragStack"></button><button id="keepShelf"></button><button id="deckEmptyShelf" disabled>清空</button><small id="latestShelf"></small></div></article>
+<article data-page="clipboard" hidden></article>
+<div id="petArt"></div><div id="deckDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><b></b></div>
+</div>
+<nav aria-label="功能分页"><i id="navPill" aria-hidden="true"></i><button data-tab="music">♪ 实况</button><button data-tab="shelf">▱ 中转 <span id="count"></span></button><button data-tab="clipboard">📋 剪贴</button><button data-tab="devices">ϟ 外设</button><button data-tab="focus">✓ 专注</button><button id="fold" title="收起" aria-label="收起">×</button></nav>
+<div id="workPages"><section id="music" class="split">
+<div class="bento player" data-compact="music"><button class="player-pick" aria-label="收起后显示音乐" title="收起后显示音乐"></button><div class="track"><span id="album"></span><div><b id="song"></b><small id="artist"></small></div></div><div class="ly-block"><p id="line"></p><small id="translation"></small></div>
+<progress data-seek id="position" max="1" value="0" aria-label="播放进度"></progress><div class="playerFoot"><small id="times"></small><div class="controls"><button id="volume" aria-label="系统音量，点击静音，滚轮调节" title="系统音量"><i class="i">&#xE767;</i></button><button data-media="prev" title="上一首"><i class="i">&#xE892;</i></button><button data-media="play" id="play"></button><button data-media="next" title="下一首"><i class="i">&#xE893;</i></button></div></div></div>
+<div class="tiles">
+<div class="tile-actions"><button class="bento tile" id="fpsTile" data-compact="fps" title="收起后显示游戏帧率 · 双击打开帧率监控"><small>游戏帧率</small><b id="fpsValue"></b></button><button class="jump" data-jump="fps" aria-label="打开帧率监控" title="打开帧率监控">↗</button></div>
+<button class="bento tile" data-compact="weather" title="收起后显示天气"><small id="weatherLabel">天气</small><b id="weatherValue"></b></button>
+<button class="bento tile" data-compact="system" title="收起后显示网速与系统状态"><small>下行网速</small><b id="netValue"></b></button>
+<div class="tile-actions"><button class="bento tile" id="deviceTile" data-compact="battery" title="收起后显示外设电量 · 双击查看外设"><small id="deviceLabel"></small><b id="deviceValue"></b></button><button class="jump" data-jump="devices" aria-label="查看外设电量" title="查看外设电量">↗</button></div>
+</div>
 </section>
 <section id="shelf" class="stack" hidden><div id="files" class="scroll"></div><footer><small>拖入暂存 · 投递成功后移除</small><button id="emptyShelf">清空</button></footer></section>
+<section id="clipboard" class="stack" hidden><div id="clipColumns"><div class="clip-fan"></div><div class="clip-texts scroll"></div></div><footer><button id="clipClear" disabled>清空</button></footer></section>
 <section id="devices" class="stack" hidden><div id="devicesList" class="scroll"></div><footer><small id="connection"></small><button id="refresh">↻ 刷新</button><button id="monitor">↗ 监视器</button></footer></section>
 <section id="focus" class="split" hidden><div class="bento clock"><b id="remaining"></b><div class="durations"><button data-min="25">25′</button><button data-min="15">15′</button><button data-min="5">5′</button><input id="minutes" type="number" min="1" max="1440" placeholder="自定" aria-label="自定义分钟"></div><div class="timerActions"><button id="startTimer"></button><button id="resetTimer">重置</button></div></div>
 <div class="bento tasks"><form id="newTodo"><input maxlength="256" placeholder="＋ 添加待办，回车保存" aria-label="新增待办"></form><div id="todos" class="scroll"></div><button id="clearDone" hidden>清理已完成</button></div></section>
-</div></div><output id="feedback" aria-live="polite"></output></main></div>
-<script src="common.js"></script><script src="island-ui.js"></script></body></html>
+</div></div></div><output id="feedback" aria-live="polite"></output></main><aside id="coachHint" hidden><span></span><button id="coachSkip">跳过</button></aside></div>
+<script src="cover-color.js"></script><script src="lyric-timeline.js"></script><script src="common.js"></script><script src="spring.js"></script><script src="liquid-glass.js"></script><script src="sticker-art.js"></script><script src="solar.js"></script><script src="island-motion.js"></script><script src="island-cards.js"></script><script src="island-clipboard.js"></script><script src="island-ui.js"></script></body></html>

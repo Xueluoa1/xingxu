@@ -137,7 +137,7 @@ function syncFolder() {
   panel.className = 'wg folder-panel p-' + effPreset(w);
   applyWidgetSurface(w,panel);
   const {width,height,left,top} = folderSession.toRect;
-  placeFrost(w,panel,{x:left,y:top});
+  placeFrost(w,panel,{x:left,y:top,width,height});
   let cover = panel.querySelector('.wimg');
   panel.classList.toggle('covered',!!w.s.img);
   if (w.s.img) {

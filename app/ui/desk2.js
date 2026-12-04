@@ -44,14 +44,23 @@ function updateWeather(){
 }
 function onLine(force){
   const i=LIVE.lines.length?curLyricIndex():-1;
-  if(i===curLine&&!force)return;curLine=i;
+  const previous=curLine;curLine=i;
   qa('[data-k=lyl]').forEach(l=>{
-    const ps=l.children,box=l.parentElement;if(!LIVE.lines.length){l.style.transform=`translateY(${(box.clientHeight-(ps[0]?.offsetHeight||0))/2}px)`;return}
-    [...ps].forEach((p,k)=>p.classList.toggle('cur',k===i));
+    const ps=l.children,box=l.parentElement,active=ps[i]?.querySelector('.ly-main');
+    if(i===previous&&!force){if(active)karaoke(active,LIVE.lines[i]);return;}
+    if(!LIVE.lines.length){l.style.transform=`translateY(${(box.clientHeight-(ps[0]?.offsetHeight||0))/2}px)`;return;}
     const md=S.ly.mode;
-    [...ps].forEach((p,k)=>p.style.display=(md==='full'||(md==='single'&&k===Math.max(i,0))||(md==='double'&&(k===Math.max(i,0)||k===Math.max(i,0)+1)))?'':'none');
+    // Only the old and new active rows change during continuous playback.
+    const changed=force||previous===-2?[...ps].keys():new Set([previous,i,Math.max(previous,0),Math.max(previous,0)+1,Math.max(i,0),Math.max(i,0)+1]);
+    for(const k of changed){
+      const p=ps[k];if(!p)continue;
+      p.classList.toggle('cur',k===i);
+      p.style.display=md==='full'||k===Math.max(i,0)||md==='double'&&k===Math.max(i,0)+1?'':'none';
+      if(k!==i){const text=p.querySelector('.ly-main');if(text?._lyric)karaoke(text,null);}
+    }
+    if(active)karaoke(active,LIVE.lines[i]);
     if(md==='full'){const cur=ps[Math.max(i,0)];if(cur)l.style.transform=`translateY(${box.clientHeight/2-cur.offsetTop-cur.offsetHeight/2}px)`}
-    else l.style.transform=`translateY(${(box.clientHeight-(md==='double'?2:1)*(ps[0]?.offsetHeight||0))/2}px)`;
+    else l.style.transform=`translateY(${(box.clientHeight-l.offsetHeight)/2}px)`;
   });
 }
 const barH=new Array(16).fill(.2);
@@ -82,14 +91,14 @@ function loop(n){const raw=(n-last)/1000,dt=Math.min(.2,raw);last=n;
     if(pacc>.25){pacc=0;tickProgress();onLine()}
     if(acc>1){acc=0;updateDynamic()}}
   const busy=!LIVE.paused&&(LIVE.media&&LIVE.media.playing&&L.querySelector('.bars'));
-  if(busy)requestAnimationFrame(loop);else setTimeout(()=>requestAnimationFrame(loop),240)}
+  if(busy)requestAnimationFrame(loop);else setTimeout(()=>loop(performance.now()),240)}
 document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);
 function onDesktopLive(k){
   if(k==='fps'||k==='env'||k==='pause')updateFpsWidgets();
   if(k==='pause'){if(LIVE.paused&&ROLE==='deskTop'){hideCtx();if(cropOpen)closeCrop();}document.body.classList.toggle('fps-fullscreen',ROLE==='deskTop'&&LIVE.paused);reportHit(true)}
   if(k==='env'||k==='pause')syncFolderEnvironment();
   if(k==='lyrics'){qa('.wg').forEach(fillLyrics);onLine(true)}
-  if(k==='media'){updateMedia();if(!LIVE.lines.length){qa('.wg').forEach(fillLyrics);onLine(true)}else onLine()}
+  if(k==='media'||k==='cover'){for(const e of qa('.wg[data-t=lyrics]')){const w=findW(e.dataset.id),p=effPreset(w);e.style.setProperty('--lh',lyH(LIGHT_PRESETS.includes(p),p,w.s.bg));}updateMedia();if(!LIVE.lines.length){qa('.wg').forEach(fillLyrics);onLine(true)}else onLine()}
   if(k==='sys')updateDynamic();
   if(k==='weather')updateWeather();
   if(k==='env'){S.widgets.forEach(w=>{if(!drag||drag.w.id!==w.id)styleWidget(w)});reportHit()}

@@ -66,10 +66,12 @@ function placeImg(w,im,width=w.w,height=w.h){
   if(!w.s.iw){im.style.backgroundSize='cover';im.style.backgroundPosition='center';return}
   const b=cropBox(w,width,height);im.style.backgroundSize=`${b.bw}px ${b.bh}px`;im.style.backgroundPosition=`${b.x}px ${b.y}px`}
 // 玻璃风格：用壁纸副本模拟磨砂（按插件在屏幕上的位置对齐）
-function placeFrost(w,e,{x,y}=visiblePosition(w)){
+function placeFrost(w,e,{x,y,width=w.w,height=w.h}=visiblePosition(w)){
   // 动态壁纸软件无法被读取：用户指定了磨砂背景图片时优先使用它
   const src=S.settings.frostImg||ENV.wall;
-  const p=effPreset(w),on=['glass','glass2','amber'].includes(p)&&src&&S.settings.frost!==false&&!w.s.img&&w.type!=='photo';
+  const preset=effPreset(w);
+  LiquidGlass.update(e,preset==='liquid'&&w.type!=='photo'&&!w.s.img&&!w.s.bg&&S.settings.frost!==false?src:null,[x+ox(),y+oy(),width,height,ENV.bounds.width,ENV.bounds.height,w.s.r??22,w.s.ac||PRESET_AC.liquid,devicePixelRatio]);
+  const p=preset,on=['glass','glass2','amber'].includes(p)&&src&&S.settings.frost!==false&&!w.s.img&&w.type!=='photo';
   let f=e.querySelector(':scope>.frost');
   if(!on){if(f)f.remove();return}
   if(!f){f=document.createElement('div');f.className='frost';f.innerHTML='<i></i>';e.prepend(f)}
@@ -102,7 +104,7 @@ function styleWidgetLayers(w,e,pos){
     im.style.backgroundImage=`url("${w.s.img}")`;im.style.setProperty('--dim',(w.s.imgDim??25)/100);placeImg(w,im)}
   else if(im)im.remove();
   placeFrost(w,e,pos);
-  if(w.type==='lyrics'){const lt=LIGHT_PRESETS.includes(p);e.style.setProperty('--lc',lyC(lt));e.style.setProperty('--lh',lyH(lt,p));e.style.opacity=S.ly.op/100}
+  if(w.type==='lyrics'){const lt=LIGHT_PRESETS.includes(p);e.style.setProperty('--lc',lyC(lt));e.style.setProperty('--lh',lyH(lt,p,w.s.bg));e.style.opacity=S.ly.op/100}
 }
 const dockItems=w=>w.type==='sysentry'?SYS_ITEMS.map(k=>({k})):(w.items||[]);
 function dockHTML(w){
@@ -159,4 +161,4 @@ function renderTodos(e){
 }
 function lyricPlaceholder(){if(!LIVE.media)return '未检测到正在播放的音乐';if(LIVE.lyr.searching)return '正在匹配歌词…';return `${LIVE.media.title}${LIVE.media.artist?' - '+LIVE.media.artist:''}（暂无歌词）`}
 function fillLyrics(e){const l=e.querySelector('[data-k=lyl]');if(!l)return;
-  l.innerHTML=LIVE.lines.length?LIVE.lines.map((o,i)=>`<p data-line="${i}">${esc(o.x)}</p>`).join(''):`<p class="cur ph">${esc(lyricPlaceholder())}</p>`;curLine=-2}
+  l.innerHTML=LIVE.lines.length?LIVE.lines.map((o,i)=>`<p data-line="${i}"><span class="ly-main">${esc(o.x)}</span>${S.ly.trans&&o.tr?'<small class="ly-tr">'+esc(o.tr)+'</small>':''}</p>`).join(''):`<p class="cur ph">${esc(lyricPlaceholder())}</p>`;curLine=-2}

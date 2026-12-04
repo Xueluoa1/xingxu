@@ -1,9 +1,27 @@
 // Win32 接口（koffi FFI）
 const koffi = require('koffi');
 const user32 = koffi.load('user32.dll');
+const doubleClickTime=user32.func('uint32 __stdcall GetDoubleClickTime()');
 const dwm = koffi.load('dwmapi.dll');
 
 const HWND = koffi.pointer('HWND', koffi.opaque());
+const addClipboardListener=user32.func('int __stdcall AddClipboardFormatListener(HWND)');
+const removeClipboardListener=user32.func('int __stdcall RemoveClipboardFormatListener(HWND)');
+const registerClipboardFormat=user32.func('uint32 __stdcall RegisterClipboardFormatW(str16)');
+const hasClipboardFormat=user32.func('int __stdcall IsClipboardFormatAvailable(uint32)');
+const clipboardFormats=new Map();
+const clipboardEvents={
+  listen(win){return !!addClipboardListener(hwndOf(win));},
+  unlisten(win){removeClipboardListener(hwndOf(win));},
+  sequence:user32.func('uint32 __stdcall GetClipboardSequenceNumber()'),
+  has(format){
+    if(typeof format==='string'){
+      if(!clipboardFormats.has(format))clipboardFormats.set(format,registerClipboardFormat(format));
+      format=clipboardFormats.get(format);
+    }
+    return !!format&&!!hasClipboardFormat(format);
+  }
+};
 const RECT = koffi.struct('RECT', { left: 'long', top: 'long', right: 'long', bottom: 'long' });
 const ACCENT = koffi.struct('ACCENT_POLICY', { AccentState: 'int', AccentFlags: 'int', GradientColor: 'uint32', AnimationId: 'int' });
 const WCAD = koffi.struct('WINDOWCOMPOSITIONATTRIBDATA', { Attrib: 'int', pvData: koffi.pointer(ACCENT), cbData: 'size_t' });
@@ -16,6 +34,8 @@ const SetWindowPos = user32.func('bool __stdcall SetWindowPos(HWND h, intptr aft
 const GetWindowRect = user32.func('bool __stdcall GetWindowRect(HWND h, _Out_ RECT *r)');
 const GetForegroundWindow = user32.func('HWND __stdcall GetForegroundWindow()');
 const GetAsyncKeyState = user32.func('short __stdcall GetAsyncKeyState(int key)');
+const GetKeyState=user32.func('short __stdcall GetKeyState(int)');
+function lockKeys(){return {caps:!!(GetKeyState(20)&1),num:!!(GetKeyState(144)&1)};}
 function leftButtonDown() { return (GetAsyncKeyState(1) & 0x8000) !== 0; }
 const GetSystemMetrics = user32.func('int __stdcall GetSystemMetrics(int index)');
 function shelfDragHeld() {
@@ -338,4 +358,4 @@ function batteryMessage(action){
   return !!msg&&!!PostMessageW(window,msg,0,0);
 }
 
-module.exports = { shelfDragHeld, islandFullscreen, batteryUpdatedMessage, batteryMessage, fileAttributes, batteryInstallInfo, collectorJob, networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };
+module.exports = { clipboardEvents, doubleClickTime, coachEscape:()=>!!(GetAsyncKeyState(27)&0x8000), lockKeys, ...require('./audio-client'), shelfDragHeld, islandFullscreen, batteryUpdatedMessage, batteryMessage, fileAttributes, batteryInstallInfo, collectorJob, networkCounters, ...require('./fps-win'), displayHz, foregroundProcess, quitPresentMon, imagePath, wallpaperPath, monitorIds, processPath, findProcesses, controlTTB, hasPackageIdentity, isPackageInstalled, pinToDesktop, unpinFromDesktop, sendToBottom, bringTopmost, taskbarInfo, taskbars, foregroundFullscreen, setTaskbarAccent, broadcastColorChange, broadcastColorChangeAsync, hwndOf, leftButtonDown };

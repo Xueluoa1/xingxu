@@ -9,6 +9,7 @@ const TB_PRESET = {
   aurora:  {fill:'translucent', c1:'#0f1726', op:70},
   jade:    {fill:'translucent', c1:'#192623', op:68},
   sand:    {fill:'translucent', c1:'#f3ece0', op:78},
-  minimal: {fill:'solid', c1:'#ffffff'}
+  minimal: {fill:'solid', c1:'#ffffff'},
+  liquid:  {fill:'translucent', c1:'#213849', op:52}
 };
 if (typeof module !== 'undefined') module.exports = TB_PRESET;

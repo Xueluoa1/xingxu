@@ -1,9 +1,9 @@
 /* =================== 公共：常量、工具、状态与实时数据 =================== */
 const $=s=>document.querySelector(s);
 const X=window.xx;
-const PRESETS={classic:'经典',neu:'拟态',glass:'玻璃',glass2:'玻璃2',amber:'茶珀',dark:'深色',gold:'流金',aurora:'极光',jade:'青岚',sand:'暖砂',minimal:'素白',mono:'墨白'};
-const PRESET_AC={classic:'#6c5ce7',neu:'#7c83db',glass:'#a99bff',glass2:'#3fbf7f',amber:'#f09256',dark:'#8b7bff',gold:'#e8b963',aurora:'#22d3ee',jade:'#6ec49a',sand:'#c87a28',minimal:'#22c55e',mono:'#111111'};
-const PRESET_R={classic:14,neu:26,glass:18,glass2:18,amber:18,dark:14,gold:14,aurora:12,jade:16,sand:20,minimal:22,mono:10};
+const PRESETS={classic:'经典',neu:'拟态',glass:'玻璃',glass2:'玻璃2',amber:'茶珀',dark:'深色',gold:'流金',aurora:'极光',jade:'青岚',sand:'暖砂',minimal:'素白',mono:'墨白',liquid:'液态玻璃'};
+const PRESET_AC={classic:'#6c5ce7',neu:'#7c83db',glass:'#a99bff',glass2:'#3fbf7f',amber:'#f09256',dark:'#8b7bff',gold:'#e8b963',aurora:'#22d3ee',jade:'#6ec49a',sand:'#c87a28',minimal:'#22c55e',mono:'#111111',liquid:'#7dd3fc'};
+const PRESET_R={classic:14,neu:26,glass:18,glass2:18,amber:18,dark:14,gold:14,aurora:12,jade:16,sand:20,minimal:22,mono:10,liquid:22};
 const FONTS=['Microsoft YaHei UI','SimSun','KaiTi','FangSong','Segoe UI','Consolas'];
 const WTYPES={
   clock:{n:'时间与日期',ic:'',c:'#6c5ce7',d:'当前时间、日期、星期',w:300,h:140},
@@ -44,14 +44,26 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const fmt=s=>`${Math.floor(s/60)}:${pad(Math.floor(s%60))}`;
 function hexA(h,a){const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`}
 const lum=h=>{const v=parseInt(h.slice(1),16);return((v>>16)*.299+(v>>8&255)*.587+(v&255)*.114)};
-// 解析 LRC；去掉开头的作词、作曲、编曲等制作信息行
-const CREDIT=/^(作词|作曲|编曲|词|曲|制作人?|监制|混音|母带|和声|录音|吉他|贝斯|鼓|键盘|弦乐|出品|发行|OP|SP|Lyrics?|Composer|Arranger|Producer)\s*[:：]/i;
-function parseLrc(t){const out=[];String(t||'').split(/\r?\n/).forEach(l=>{const m=[...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];const tx=l.replace(/\[[^\]]*\]/g,'').trim();m.forEach(x=>out.push({t:+x[1]*60+ +x[2],x:tx}))});return out.filter(o=>o.x&&!CREDIT.test(o.x)).sort((a,b)=>a.t-b.t)}
+const parseLrc=LyricTimeline.parse;
 function effPreset(w){return w.s.preset||S.preset}
 const LIGHT_PRESETS=['classic','glass2','sand','minimal','mono','neu'];
+const PRESET_BASE={classic:'#fafafd',neu:'#e9ecf2',glass:'#293848',glass2:'#e3f5f8',amber:'#32251d',dark:'#16161c',gold:'#1c1916',aurora:'#10192a',jade:'#1d2d29',sand:'#f0e7d8',minimal:'#ffffff',mono:'#ffffff',liquid:'#416477'};
 const LY_HI={neu:'#5d64c9',amber:'#ffb37e',gold:'#f5c26b',aurora:'#38bdf8',jade:'#8ce0b5',sand:'#b8651b',minimal:'#111111',mono:'#000000'};
 function lyC(light){return S.ly.c||(light?'#2e3238':'#ffffff')}
-function lyH(light,preset){return S.ly.hc||LY_HI[preset]||(light?'#0f8a4c':'#f5c26b')}
+let coverUrl='',coverSeed=null,colors=new Map();
+function clearCoverColor(){coverUrl='';coverSeed=null;colors.clear();}
+function musicAccent(bg,enabled){
+  const url=LIVE.media?.thumbUrl;
+  if(!url){clearCoverColor();return null;}
+  if(!enabled)return null;
+  if(url!==coverUrl){
+    coverUrl=url;coverSeed=null;colors.clear();
+    X.coverSeed(url).then(seed=>{if(coverUrl!==url)return;coverSeed=seed;if(seed)window.onLive?.('cover');});
+  }
+  if(coverSeed&&!colors.has(bg)){if(colors.size>=32)colors.clear();colors.set(bg,CoverColor.palette(coverSeed,bg));}
+  return colors.get(bg)?.ac||null;
+}
+function lyH(light,preset,bg){return S.ly.hc||musicAccent(bg||PRESET_BASE[preset]||(light?'#ececf2':'#20242d'),S.ly.coverColor)||LY_HI[preset]||(light?'#0f8a4c':'#f5c26b')}
 const newStyle=()=>({preset:null,op:80,ac:null,bg:null,font:'Microsoft YaHei UI',fs:100,r:null});
 function fmtRate(b){if(b<1024)return Math.round(b)+'B';if(b<1048576)return (b/1024).toFixed(b<10240?1:0)+'K';return (b/1048576).toFixed(1)+'M'}
 
@@ -106,7 +118,7 @@ document.addEventListener('pointerup',ev=>{
 });
 document.addEventListener('lostpointercapture',ev=>{if(seekDrag?.id===ev.pointerId)seekDrag=null;});
 /* ---- 实时数据：媒体、歌词、系统、天气 ---- */
-const LIVE={media:ENV.media||null,lyr:ENV.lyrics||{lrc:'',src:'',total:0,searching:false},lines:parseLrc(ENV.lyrics?.lrc),sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
+const LIVE={media:ENV.media||null,lyr:ENV.lyrics||{lrc:'',src:'',total:0,searching:false},lines:parseLrc(ENV.lyrics?.lrc,ENV.lyrics?.tr),sys:{cpu:0,mem:0,disk:0,down:0,up:0},wx:ENV.weathers||{},paused:!!ENV.paused,fps:{permission:'none'}};
 // 天气按城市分开：插件可单独指定城市，留空则跟随设置里的默认城市
 const cityOf=w=>((w&&w.city)||S.settings.city||'').trim();
 const wxFor=w=>LIVE.wx[cityOf(w)]||null;
@@ -117,8 +129,8 @@ function fpsDisplay(key){
 }
 function mediaPos(){const m=LIVE.media;if(!m)return 0;if(seekDrag&&seekDrag.key===m.title+'|'+m.artist)return seekDrag.sec;let p=m.pos||0;if(m.playing)p+=(Date.now()-m.at)/1000;return m.dur>0?Math.min(p,m.dur):p}
 function curLyricIndex(){const t=mediaPos()+(S.ly.offset||0);let i=-1;for(let k=0;k<LIVE.lines.length;k++)if(LIVE.lines[k].t<=t)i=k;return i}
-X.onMedia(m=>{LIVE.media=m;window.onLive&&onLive('media')});
-X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc);window.onLive&&onLive('lyrics')});
+X.onMedia(m=>{LIVE.media=m;if(!m?.thumbUrl)clearCoverColor();window.onLive&&onLive('media')});
+X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc,l.tr);window.onLive&&onLive('lyrics')});
 X.onSys(s=>{LIVE.sys=s;window.onLive&&onLive('sys')});
 X.onWeather(w=>{if(w)LIVE.wx[w.q]=w;else LIVE.wx=Object.create(null);window.onLive&&onLive('weather')});
 X.onFps(f=>{LIVE.fps=f;window.onLive?.('fps')});
@@ -147,3 +159,38 @@ async function itemIcon(p){
 /* 任务栏「待办提醒」可选图标（Segoe Fluent Icons） */
 const NOTIFY_ICONS=[['\uEA8F','铃铛'],['\uE73A','勾选框'],['\uE9D5','清单'],['\uE787','日历'],['\uE734','星标'],['\uE7C1','旗帜'],['\uE823','时钟'],['\uE8BD','消息']];
 const NOTIFY_IC=w=>w.ic||NOTIFY_ICONS[0][0];
+
+// Only visible, playing lines own a paint timer. All three lyric surfaces share it.
+const singing=new Map();let singTimer=0;
+function paintWords(el,row,t){
+  const words=row.words?.length?row.words:[row];
+  for(let i=0;i<words.length;i++){
+    const word=words[i],node=el.children[i];if(!node)continue;
+    const value=Math.max(0,Math.min(100,(t-word.t)*100/Math.max(.01,word.d??row.dur))).toFixed(1)+'%';
+    if(node.style.getPropertyValue('--sung')!==value)node.style.setProperty('--sung',value);
+  }
+}
+function singTick(){
+  singTimer=0;const now=mediaPos()+(S.ly.offset||0);
+  for(const [el,row] of singing){
+    if(document.hidden||LIVE.paused||!LIVE.media?.playing||!el.isConnected||!el.getClientRects().length||el._lyric!==row){singing.delete(el);continue;}
+    paintWords(el,row,now);
+    if(now>=row.t+row.dur)singing.delete(el);
+  }
+  if(singing.size)singTimer=setTimeout(singTick,40);
+}
+function karaoke(el,row){
+  const highlight=!!row&&!!S.ly.effects?.hl;
+  el.classList.toggle('ly-glow',!!row&&!!LIVE.media?.playing&&!!S.ly.effects?.glow);
+  if(el._lyric!==row||el._highlight!==highlight){
+    el._lyric=row;el._highlight=highlight;singing.delete(el);
+    if(row&&highlight){
+      el.replaceChildren(...(row.words?.length?row.words:[{w:row.x}]).map(w=>{const b=document.createElement('b');b.className='ly-word';b.textContent=w.w;return b;}));
+    }else if(row)el.textContent=row.x;else if(el.querySelector('.ly-word'))el.textContent=el.textContent;
+  }
+  if(!highlight)return;
+  const pos=mediaPos()+(S.ly.offset||0);paintWords(el,row,pos);
+  if(LIVE.media?.playing&&!document.hidden&&!LIVE.paused&&pos<row.t+row.dur&&el.getClientRects().length){
+    singing.set(el,row);if(!singTimer)singTimer=setTimeout(singTick,40);
+  }else singing.delete(el);
+}

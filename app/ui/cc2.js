@@ -48,13 +48,13 @@ function nowPlayingCard(m,empty=''){
     <div class="ctl" style="font-size:18px;gap:18px;margin-left:10px"><i class="i" data-m="prev">${IC.prev}</i><i class="i" data-m="play">${m&&m.playing?IC.pause:IC.play}</i><i class="i" data-m="next">${IC.next}</i></div></div>`;
 }
 function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
-  const lyricPreset=S.widgets.find(w=>w.type==='lyrics')?.s.preset||S.preset,light=LIGHT_PRESETS.includes(lyricPreset);
+  const style=S.widgets.find(w=>w.type==='lyrics')?.s,lyricPreset=style?.preset||S.preset,light=LIGHT_PRESETS.includes(lyricPreset);
   return `<h2>音乐歌词</h2>
   ${nowPlayingCard(m)}
   <h3>歌词与播放信息来源 <span class="muted" style="font-weight:400">— 按顺序自动降级</span></h3>
   <div class="card"><ul class="src">
     <li><span class="n">1</span>读取系统媒体信息（SMTC）<span class="s ${m?'ok':'wait'}">${m?`<i class="i">${IC.check}</i> 已识别：${esc(appName(m.app))}`:'等待播放'}</span></li>
-    <li><span class="n">2</span>本地绑定的歌词文件（.lrc）<span class="s">${ly.src==='本地绑定'?`<span class="ok"><i class="i">${IC.check}</i> 正在使用</span> `:''}<button class="btn sm" data-b="bindLrc"><i class="i">&#xE8E5;</i>为当前歌曲选择文件</button></span></li>
+    <li><span class="n">2</span>本地绑定的歌词文件（.lrc / .yrc）<span class="s">${ly.src==='本地绑定'?`<span class="ok"><i class="i">${IC.check}</i> 正在使用</span> `:''}<button class="btn sm" data-b="bindLrc"><i class="i">&#xE8E5;</i>为当前歌曲选择文件</button></span></li>
     <li><span class="n">3</span>在线歌词搜索与自动匹配（网易云音乐 / LRCLIB）<span class="s ${ly.total?'ok':'wait'}">${!m?'等待播放':ly.searching?'正在搜索…':ly.total?`<i class="i">${IC.check}</i> ${esc(ly.src)}（${LIVE.lines.length} 行）`:'未找到歌词'}</span></li>
   </ul>
   <div class="row" style="margin-top:10px"><button class="btn sm" data-b="search" ${ly.total>1?'':'disabled'}><i class="i">&#xE721;</i>换一个版本${ly.total>1?`（${ly.idx+1}/${ly.total}）`:''}</button><div class="sp"></div><span class="muted">时间偏移</span><button class="btn sm" data-b="off-">-0.5s</button><span class="val" style="width:52px;text-align:center">${L_.offset>0?'+':''}${L_.offset.toFixed(1)}s</span><button class="btn sm" data-b="off+">+0.5s</button></div></div>
@@ -63,13 +63,15 @@ function pageMusic(){const L_=S.ly,m=LIVE.media,ly=LIVE.lyr;
     ${set('','显示模式','',seg('ly.mode',{full:'完整歌词',double:'双行',single:'单行'},L_.mode))}
     ${set('','对齐','',seg('ly.align',{left:'左对齐',center:'居中'},L_.align))}
     ${set('','字号','',rng('ly.fs',L_.fs,11,34,'px'))}
-    ${set('','歌词颜色','普通行 / 当前行',col('ly.c',lyC(light))+' '+col('ly.hc',lyH(light,lyricPreset))+(L_.c||L_.hc?` <button class="btn sm" data-b="lyAuto">自动</button>`:''))}
+    ${set('','歌词颜色','普通行 / 当前行',col('ly.c',lyC(light))+' '+col('ly.hc',lyH(light,lyricPreset,style?.bg))+(L_.c||L_.hc?` <button class="btn sm" data-b="lyAuto">自动</button>`:''))}
     ${set('','透明度','',rng('ly.op',L_.op,20,100,'%'))}
     ${set('','置顶显示','显示在所有窗口之上',sw('ly.top',L_.top))}
   </div>
   <h3>任务栏歌词挂件</h3><div class="card">
     ${set('','启用任务栏歌词','',sw('on.tlyric',S.on.tlyric))}
-    ${set('','歌词动效','可多选',[['scroll','滚动'],['fade','渐变'],['hl','高亮']].map(([k,n])=>`<span class="chk ${L_.effects[k]?'on':''}" data-ck="ly.effects.${k}"><i class="i">${L_.effects[k]?IC.check:''}</i>${n}</span>`).join(''))}
+    ${set('','显示双语译文','优先显示与当前句对齐的译文',sw('ly.trans',L_.trans))}
+    ${set('','跟随专辑封面色','自定义高亮色优先',sw('ly.coverColor',L_.coverColor))}
+    ${set('','歌词动效','可多选',[['scroll','滚动'],['fade','渐变'],['hl','逐字高亮'],['glow','字形柔光']].map(([k,n])=>`<span class="chk ${L_.effects[k]?'on':''}" data-ck="ly.effects.${k}"><i class="i">${L_.effects[k]?IC.check:''}</i>${n}</span>`).join(''))}
     <p class="muted">滚动：歌词过长时跑马灯滚动 · 渐变：换行时淡入 · 高亮：随进度逐字高亮（高亮色 = 当前行颜色）</p>
   </div>`;
 }
