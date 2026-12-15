@@ -1,0 +1,9 @@
+* text=auto eol=lf
+assets/ttb/** -text
+assets/presentmon/** -text
+*.png binary
+*.ico binary
+*.jpeg binary
+*.pri binary
+*.dll binary
+*.exe binary

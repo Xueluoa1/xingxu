@@ -1,0 +1,8 @@
+/target/
+/dist/
+/release/
+/test-profile*/
+/assets/ttb/settings.json
+*.dpapi
+/config.json
+/WebView2/

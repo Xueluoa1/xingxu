@@ -1,0 +1,359 @@
+{
+  "v": 1,
+  "island": {
+    "display": "primary",
+    "edge": "top",
+    "offset": 0,
+    "gap": 8,
+    "form": "notch",
+    "thickness": 5,
+    "trigger": "hover",
+    "delay": 240,
+    "fullscreen": "hide",
+    "clipboardEnabled": false,
+    "clipboardAlerts": false,
+    "style": "glow",
+    "sticker": "none",
+    "customStickers": [],
+    "stickerGlobal": true,
+    "stickerPixelated": true,
+    "stickerScale": 100,
+    "shelfAutoRemove": true,
+    "preset": "liquid",
+    "op": 92,
+    "scale": 100,
+    "r": null,
+    "font": "Microsoft YaHei UI",
+    "bg": null,
+    "ac": null,
+    "contents": [
+      "music",
+      "fps",
+      "system",
+      "battery",
+      "weather"
+    ],
+    "compact": "auto",
+    "autoCycle": false,
+    "cycleSeconds": 8,
+    "music": true,
+    "autoMusic": true,
+    "autoFps": true,
+    "alerts": false,
+    "trackAlerts": true,
+    "timerAlerts": true,
+    "coverColor": true,
+    "osdAlerts": false,
+    "tutorialDone": false,
+    "otpAlerts": false,
+    "mailboxes": [],
+    "shelf": [],
+    "timer": null
+  },
+  "on": {
+    "island": true,
+    "widgets": true,
+    "tb": false,
+    "tbw": false,
+    "dlyric": true,
+    "tlyric": true
+  },
+  "preset": "classic",
+  "widgets": [
+    {
+      "id": "demo-1",
+      "type": "clock",
+      "x": 1580,
+      "y": 24,
+      "w": 310,
+      "h": 140,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-2",
+      "type": "weather",
+      "x": 1580,
+      "y": 180,
+      "w": 310,
+      "h": 180,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-3",
+      "type": "calendar",
+      "x": 1580,
+      "y": 376,
+      "w": 310,
+      "h": 290,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-4",
+      "type": "music",
+      "x": 1200,
+      "y": 24,
+      "w": 360,
+      "h": 150,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-5",
+      "type": "sys",
+      "x": 1200,
+      "y": 190,
+      "w": 360,
+      "h": 190,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-6",
+      "type": "todo",
+      "x": 1200,
+      "y": 396,
+      "w": 360,
+      "h": 250,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-7",
+      "type": "launch",
+      "x": 1580,
+      "y": 682,
+      "w": 310,
+      "h": 96,
+      "vis": true,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      },
+      "items": []
+    },
+    {
+      "id": "demo-8",
+      "type": "lyrics",
+      "x": 820,
+      "y": 24,
+      "w": 360,
+      "h": 300,
+      "vis": false,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-9",
+      "type": "fps",
+      "x": 820,
+      "y": 340,
+      "w": 250,
+      "h": 150,
+      "vis": false,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    },
+    {
+      "id": "demo-10",
+      "type": "sysentry",
+      "x": 820,
+      "y": 506,
+      "w": 320,
+      "h": 96,
+      "vis": false,
+      "top": false,
+      "lock": false,
+      "s": {
+        "preset": null,
+        "op": 80,
+        "ac": null,
+        "bg": null,
+        "font": "Microsoft YaHei UI",
+        "fs": 100,
+        "r": null
+      }
+    }
+  ],
+  "tb": {
+    "fill": "solid",
+    "c1": "#2a1f6e",
+    "c2": "#7a3e8e",
+    "angle": 90,
+    "op": 60,
+    "style": "classic",
+    "ac": "#6c5ce7"
+  },
+  "tbOff": {
+    "l": 0,
+    "r": 0
+  },
+  "tbw": [
+    {
+      "id": "demo-11",
+      "type": "weather",
+      "zone": "right",
+      "width": 0,
+      "form": "icon-text",
+      "tc": "",
+      "bo": 0,
+      "font": "Microsoft YaHei UI"
+    },
+    {
+      "id": "demo-12",
+      "type": "lyric",
+      "zone": "right",
+      "width": 240,
+      "form": "lyric",
+      "tc": "",
+      "bo": 0,
+      "font": "Microsoft YaHei UI"
+    },
+    {
+      "id": "demo-13",
+      "type": "sys",
+      "zone": "right",
+      "width": 0,
+      "form": "icon-text",
+      "tc": "",
+      "bo": 0,
+      "font": "Microsoft YaHei UI"
+    }
+  ],
+  "ly": {
+    "mode": "full",
+    "fs": 15,
+    "c": null,
+    "hc": null,
+    "op": 100,
+    "top": false,
+    "align": "left",
+    "coverColor": false,
+    "trans": true,
+    "effects": {
+      "scroll": true,
+      "fade": true,
+      "hl": true,
+      "glow": true
+    },
+    "offset": 0
+  },
+  "clock": {
+    "h24": true,
+    "sec": true
+  },
+  "sysItems": {
+    "cpu": true,
+    "mem": true,
+    "disk": true,
+    "net": true
+  },
+  "todos": [
+    {
+      "id": "demo-14",
+      "t": "右键桌面插件，切换样式或调整大小",
+      "d": false
+    },
+    {
+      "id": "demo-15",
+      "t": "把桌面快捷方式拖进快捷启动 Dock",
+      "d": false
+    }
+  ],
+  "settings": {
+    "auto": false,
+    "fullpause": true,
+    "city": "",
+    "wxSrc": "cma",
+    "fpsDisp": "follow",
+    "fpsRecord": false,
+    "fpsAutoElevate": false
+  }
+}

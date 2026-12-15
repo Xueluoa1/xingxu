@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?ifndef ProductCode ?>
+    <?define ProductCode="*" ?>
+  <?endif ?>
+  <Product Id="$(var.ProductCode)" Name="星叙 Rust" Language="2052" Codepage="936" Version="$(var.Version)" Manufacturer="雪落a" UpgradeCode="{C2EA9636-3D07-4D01-A2BB-882800CF7BE1}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" SummaryCodepage="936"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="no" DowngradeErrorMessage="已安装更新版本的星叙 Rust。"/>
+    <Upgrade Id="{C2EA9636-3D07-4D01-A2BB-882800CF7BE1}">
+      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="yes" Maximum="$(var.Version)" IncludeMaximum="yes" OnlyDetect="yes" Property="SAMEBUILD" />
+    </Upgrade>
+    <Condition Message="已装有此版本的其他构建，请使用原安装包修复或安装更高版本。">Installed OR NOT SAMEBUILD</Condition>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="AppIcon" SourceFile="$(var.Icon)"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <Property Id="SAVEDINSTALLDIR" Secure="yes"><RegistrySearch Id="FindInstallDir" Root="HKCU" Key="Software\XingXu-Rust" Name="InstallDir" Type="raw"/></Property>
+    <SetProperty Id="INSTALLDIR" Value="[SAVEDINSTALLDIR]" Before="CostFinalize" Sequence="both">SAVEDINSTALLDIR AND NOT INSTALLDIR</SetProperty>
+    <Property Id="PRIOR_LOGIN" Secure="yes"><RegistrySearch Id="FindLogin" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="XingXu-Rust" Type="raw"/></Property>
+    <Property Id="WV_MACHINE"><RegistrySearch Id="WVLM" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no"/></Property>
+    <Property Id="WV_USER"><RegistrySearch Id="WVCU" Root="HKCU" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no"/></Property>
+    <Condition Message="缺少 Microsoft Edge WebView2 Runtime，请运行星叙在线版或离线版 EXE 自动安装。">Installed OR (WV_MACHINE AND WV_MACHINE &lt;&gt; "0.0.0.0") OR (WV_USER AND WV_USER &lt;&gt; "0.0.0.0")</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder"><Directory Id="Programs" Name="Programs"><Directory Id="INSTALLDIR" Name="XingXu-Rust">
+        <Directory Id="ttb" Name="ttb"><Directory Id="art" Name="Assets"/></Directory>
+        <Directory Id="pm" Name="presentmon"/>
+      </Directory></Directory></Directory>
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="DesktopFolder"/>
+    </Directory>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="Host" Guid="{68AF7F8E-9A27-49EA-A04A-9046328BD5A2}">
+        <File Id="App" Source="$(var.Dist)\星叙.exe" KeyPath="yes"/>
+        <File Id="Loader" Source="$(var.Dist)\WebView2Loader.dll"/>
+        <File Id="ProjectLicense" Source="$(var.Dist)\LICENSE"/>
+        <File Id="Readme" Source="$(var.Dist)\使用说明.md"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ttb"><Component Id="Taskbar" Guid="{4B4E0DE7-DDB4-4038-ACCD-C49172242E29}">
+      <File Id="TTBExe" Source="$(var.Dist)\ttb\TranslucentTB.exe" KeyPath="yes"/>
+      <File Id="TTBHook" Source="$(var.Dist)\ttb\ExplorerHooks.dll"/><File Id="TTBTap" Source="$(var.Dist)\ttb\ExplorerTAP.dll"/>
+      <File Id="TTBLog" Source="$(var.Dist)\ttb\ProgramLog.dll"/><File Id="TTBXaml" Source="$(var.Dist)\ttb\Xaml.dll"/>
+      <File Id="TTBRes" Source="$(var.Dist)\ttb\resources.pri"/><File Id="TTBLicense" Source="$(var.Dist)\ttb\LICENSE.md"/>
+      <File Id="TTBNote" Source="$(var.Dist)\ttb\星叙说明.txt"/>
+    </Component></DirectoryRef>
+    <DirectoryRef Id="art"><Component Id="Art" Guid="{B49D54CC-DEC3-4408-ABEC-68BB50D2B9A3}">
+      <File Id="Splash" Source="$(var.Dist)\ttb\Assets\SplashScreen.jpeg" KeyPath="yes"/>
+      <File Id="Splash400" Source="$(var.Dist)\ttb\Assets\SplashScreen.scale-400.jpeg"/>
+    </Component></DirectoryRef>
+    <DirectoryRef Id="pm"><Component Id="Capture" Guid="{72A84CEF-4CB8-4350-95FB-06D6CF6730B6}">
+      <File Id="PresentMon" Source="$(var.Dist)\presentmon\PresentMon.exe" KeyPath="yes"/>
+      <File Id="PMLicense" Source="$(var.Dist)\presentmon\LICENSE.txt"/><File Id="PMNote" Source="$(var.Dist)\presentmon\星叙说明.txt"/>
+    </Component></DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder"><Component Id="Menu" Guid="{BFB64CAB-2BCF-492F-88CA-A686152DD6A1}">
+      <Shortcut Id="OpenHost" Name="星叙 Rust" Target="[#App]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
+      <RegistryValue Root="HKCU" Key="Software\XingXu-Rust" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+      <RegistryValue Root="HKCU" Key="Software\XingXu-Rust" Name="InstallDir" Type="string" Value="[INSTALLDIR]"/>
+    </Component></DirectoryRef>
+    <DirectoryRef Id="DesktopFolder"><Component Id="DesktopLink" Guid="{A0269B59-B84D-44B8-83EC-B754DDC56343}">
+      <Shortcut Id="DesktopHost" Name="星叙 Rust" Target="[#App]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
+      <RegistryValue Root="HKCU" Key="Software\XingXu-Rust" Name="DesktopLink" Type="integer" Value="1" KeyPath="yes"/>
+    </Component></DirectoryRef>
+    <CustomAction Id="StopHost" FileKey="App" ExeCommand="--quit" Execute="immediate" Return="check"/>
+    <CustomAction Id="RestoreAppearance" FileKey="App" ExeCommand="--restore-taskbar" Execute="immediate" Return="check"/>
+    <CustomAction Id="RestoreTaskbar" FileKey="App" ExeCommand="--uninstall-cleanup" Execute="immediate" Return="check"/>
+    <CustomAction Id="MigrateLogin" FileKey="App" ExeCommand="--restore-autostart" Execute="deferred" Impersonate="yes" Return="check"/>
+    <InstallExecuteSequence>
+      <Custom Action="StopHost" Before="RestoreAppearance">Installed AND REMOVE="ALL"</Custom>
+      <Custom Action="RestoreAppearance" Before="RestoreTaskbar">Installed AND REMOVE="ALL" AND UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RestoreTaskbar" Before="RemoveFiles">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="MigrateLogin" After="InstallFiles">WIX_UPGRADE_DETECTED AND PRIOR_LOGIN AND NOT Installed</Custom>
+    </InstallExecuteSequence>
+    <Feature Id="Main" Title="星叙 Rust" Level="1">
+      <ComponentRef Id="Host"/><ComponentRef Id="Taskbar"/><ComponentRef Id="Art"/><ComponentRef Id="Capture"/><ComponentRef Id="Menu"/>
+    </Feature>
+    <Feature Id="DesktopShortcut" Title="桌面快捷方式" Level="2"><ComponentRef Id="DesktopLink"/></Feature>
+  </Product>
+</Wix>

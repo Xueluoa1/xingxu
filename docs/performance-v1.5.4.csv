@@ -1,0 +1,17 @@
+engine,scenario,round,logical_processors,seconds,points,cpu_percent,private_working_set_MiB,private_bytes_MiB
+Electron,idle,1,16,16.153,7,0.17533,366.567,534.695
+Electron,idle,2,16,16.592,7,0.40611,408.200,577.261
+Rust,idle,1,16,16.057,7,0.02433,181.923,332.782
+Rust,idle,2,16,17.850,8,0.02736,192.742,347.875
+Electron,expanded,1,16,16.448,7,0.21375,377.794,545.920
+Electron,expanded,2,16,18.172,8,0.13435,408.497,578.118
+Rust,expanded,1,16,18.908,8,0.01549,201.598,338.947
+Rust,expanded,2,16,16.254,7,0.01802,201.308,347.364
+Electron,music,1,16,17.289,7,0.68911,471.270,641.354
+Electron,music,2,16,16.259,7,0.52254,462.139,630.823
+Rust,music,1,16,17.213,7,0.36309,295.717,450.513
+Rust,music,2,16,16.538,7,0.36610,319.106,480.715
+Electron,musicExpanded,1,16,18.913,7,0.77452,476.687,646.432
+Electron,musicExpanded,2,16,16.304,7,0.50912,448.258,616.866
+Rust,musicExpanded,1,16,16.921,7,0.28856,220.979,483.398
+Rust,musicExpanded,2,16,16.459,7,0.30259,319.016,464.818
