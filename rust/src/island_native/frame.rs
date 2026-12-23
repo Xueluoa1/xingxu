@@ -92,7 +92,7 @@ impl Island {
         #[cfg(test)] let stickers=Instant::now();
         if self.dirty{
             gpu.progress=if self.tab==0&&self.opened&&self.media["dur"].num(0.)>0.{Some(self.progress)}else{None};
-            gpu.text(&self.lines,self.geom.scale,top,renderer::View{side_x,show_quota,
+            gpu.text(&self.lines,self.geom.scale,top,renderer::View{side_x,show_quota,batteries:self.batteries,
                 music_accent,bars:self.music.bars,lyrics:self.music.lyrics,
                 scroll:(self.opened&&matches!(self.tab,6|7)).then_some(&self.scroll),
                 dots:self.live["privacyDots"].as_u64().unwrap_or(0) as u8,

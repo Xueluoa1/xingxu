@@ -161,6 +161,7 @@ mod tests{
         gpu.set_sticker(&serde_json::json!({"sticker":"ghost","stickerGlobal":true}),std::path::Path::new(""),1.);
         let g=Geometry{cx:244.,scale:1.,top:16.,notch:false,fusion:1.,tint:[0.009,0.011,0.021,0.991]};
         let quota=std::env::var_os("XINGXU_QUOTA_PREVIEW").is_some();
+        let devices=std::env::var_os("XINGXU_BATTERY_PREVIEW").is_some();
         let mut rgb=vec![0u8;976*720*3];
         unsafe{
             let device=gpu.context.GetDevice()?;
@@ -189,11 +190,32 @@ mod tests{
                     if idx==5{sample=["WorkBuddy","workbuddy","1080 积分","","Kiro · 每月","summary","剩余 42%","","DeepSeek · API","api","¥16.50","","Cursor · 每周","summary","剩余 30%",""].map(String::from).to_vec();}
                     ((idx%2==1).then_some(7),sample)
                 }else{(page,lines)};
+                let mut view=View{page,mode:if quota{9}else{1},weather:"week",..Default::default()};
+                if devices {
+                    use serde_json::json;
+                    let rows=match idx{
+                        0|5=>json!([{"type":"mouse","pct":70},{"type":"headset","pct":70},{"type":"gamepad","pct":50}]),
+                        1=>json!([{"type":"mouse","pct":56,"stale":true},{"type":"headset","pct":100}]),
+                        2=>json!([{"type":"mouse","pct":0}]),
+                        3=>json!([{"type":"keyboard","pct":100},{"type":"device","pct":19},{"type":"headset","pct":2,"charging":true}]),
+                        _=>json!([{"type":"mouse","pct":100,"stale":true},{"type":"headset","pct":100},{"type":"gamepad","pct":100}])
+                    };
+                    view.batteries=crate::island_native::cards::battery_strip(&json!({"devices":rows}));
+                    view.mode=4;
+                    view.page=None;
+                    if idx==5{view.side_x=Some(244.);}
+                }
                 gpu.progress=Some(0.37);
-                let mut scene=g.scene(if page.is_some(){1.}else{0.},0.);
-                scene.panel[3]=16.;
+                let side=view.side_x.is_some();
+                let top=if side{48.}else{16.};
+                let mut scene=if side{Geometry{top:202.,..g}.side_scene(120.,false,0.,0.)}
+                    else{g.scene(if view.page.is_some(){1.}else{0.},0.)};
+                // Match the collapsed side panel in frame.rs, including rows below y=40.
+                if side && view.page.is_none(){scene.panel[2]=-1.;}
+                scene.panel[3]=top;
+                let page=view.page;
                 if page==Some(3){scene.panel[0]=1.;scene.weather=[0.63,1.,0.,0.];}
-                gpu.text(&lines,1.,16.,View{page,mode:if quota{9}else{1},weather:"week",..Default::default()})?;
+                gpu.text(&lines,1.,top,view)?;
                 gpu.draw(&scene);
                 gpu.context.OMSetRenderTargets(None,None);
                 let back:ID3D11Texture2D=gpu.chain.GetBuffer(0)?;
@@ -201,7 +223,7 @@ mod tests{
                 let mut map=D3D11_MAPPED_SUBRESOURCE::default();
                 gpu.context.Map(&staging,0,D3D11_MAP_READ,0,Some(&mut map))?;
                 for y in 0usize..240{
-                    let sy=if idx==0||quota&&idx%2==0{y.saturating_sub(84)}else{y};
+                    let sy=if page.is_none()&&!side{y.saturating_sub(84)}else{y};
                     let row=slice::from_raw_parts(map.pData.cast::<u8>().add(sy*map.RowPitch as usize),488*4);
                     for x in 0..488{
                         let start=((idx/2*240+y)*976+idx%2*488+x)*3;
@@ -211,6 +233,15 @@ mod tests{
                     }
                 }
                 gpu.context.Unmap(&staging,0);
+                if devices && side {
+                    for center in [72,104,136] {
+                        let visible=(center-9..center+9).any(|y|{
+                            let start=((idx/2*240+y)*976+idx%2*488+209)*3;
+                            rgb[start..start+70*3].chunks_exact(3).any(|pixel|pixel[1]>165 && pixel[0]<110)
+                        });
+                        assert!(visible,"missing device icon in side row at y={center}");
+                    }
+                }
             }
         }
         let (width,height)=if quota{

@@ -37,7 +37,13 @@ button:disabled{opacity:.45;cursor:default}
 #first,#second,.track b,.track small,#line,.file span,.device b,.device small,footer small,.tile b,.tile small{max-width:100%;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #first{font-weight:650}small,#second{font-size:10px;color:var(--sub)}
 #second:empty,#badge:empty{display:none}#badge,#album,.indicator,.beats{display:inline-flex;align-items:center;justify-content:center;gap:3px}
-.indicator{white-space:nowrap;color:var(--level,var(--ink));font-size:11px}.indicator+.indicator{margin-left:6px}
+#island[data-state=collapsed][data-mode=battery] #first{display:flex;align-items:center;justify-content:center;gap:13px;line-height:15px}
+#island.side[data-state=collapsed][data-mode=battery] #first{flex-direction:column;gap:11px}
+#island.side[data-state=collapsed][data-mode=battery] #second:empty{display:none}
+.indicator{white-space:nowrap;font:600 12px/15px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;gap:4px}
+.indicator .i{font-size:16px;font-weight:400;color:var(--level)}
+.indicator small{display:block;line-height:11px;font-family:var(--font)}
+.indicator:has(small){color:var(--sub)}
 #badge .i,#album .i{color:var(--ac);font-size:18px}
 #badge img,#album img{width:24px;height:24px;border-radius:50%;object-fit:cover}
 .playing img{animation:turn 18s linear infinite}

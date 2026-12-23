@@ -52,6 +52,7 @@ pub struct Island{
     pub cache:std::path::PathBuf,
     lyrics:Vec<(f64,String)>,previous_view:&'static str,progress:f32,
     hz:u32,tab:usize,rotation:usize,rotated:Instant,lines:Vec<String>,
+    batteries:cards::BatteryStrip,
     scroll:std::cell::Cell<f32>,
     pub presented:u64,
     #[cfg(test)] stages:[u128;4],

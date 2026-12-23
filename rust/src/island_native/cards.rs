@@ -6,7 +6,9 @@ use serde_json::Value;
 pub(super) const LAST_LEVEL: &str = "上次 ";
 
 fn battery_devices(devices: &Value) -> impl Iterator<Item = &Value> + Clone {
-    list(devices).iter().filter(|d| d["pct"].is_number() && d["presence"] != "disconnected")
+    list(devices).iter().filter(|d| {
+        matches!(d["pct"].as_u64(), Some(0..=100)) && d["presence"] != "disconnected"
+    })
 }
 
 fn battery_prefix(d: &Value) -> &'static str {
@@ -21,16 +23,58 @@ pub(super) fn battery_summary(devices: &Value) -> String {
     })
 }
 
-pub(super) fn battery_cards(devices: &Value, lines: &mut Vec<String>) {
+fn visible_batteries(devices: &Value) -> impl Iterator<Item = &Value> {
     let rows = battery_devices(devices);
     // Preserve the monitor's order, reserving space for live readings on overflow.
     let mut cached_slots = 3 - rows.clone().filter(|d| d["stale"] != true).take(3).count();
-    for d in rows.filter(|d| {
+    rows.filter(move |d| {
         if d["stale"] != true { return true; }
         if cached_slots == 0 { return false; }
         cached_slots -= 1;
         true
-    }).take(3) {
+    }).take(3)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum DeviceIcon { Mouse, Headset, Gamepad, Keyboard, Battery }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum LevelTone { Normal, Low, Charging, Cached }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct DeviceLevel {
+    pub icon: DeviceIcon,
+    pub pct: u8,
+    pub tone: LevelTone,
+}
+
+// Only changes visible in the compact capsule should invalidate the D2D layer.
+// In particular, the monitor updates its timestamps even at the same charge.
+pub(super) type BatteryStrip = [Option<DeviceLevel>; 3];
+
+pub(super) fn battery_strip(peripherals: &Value) -> BatteryStrip {
+    let threshold = peripherals["threshold"].as_f64().unwrap_or(20.);
+    let mut devices = visible_batteries(&peripherals["devices"]);
+    std::array::from_fn(|_| {
+        let d = devices.next()?;
+        let pct = d["pct"].as_u64()? as u8;
+        let icon = match string(&d["type"]) {
+            "mouse" => DeviceIcon::Mouse,
+            "headset" => DeviceIcon::Headset,
+            "gamepad" => DeviceIcon::Gamepad,
+            "keyboard" => DeviceIcon::Keyboard,
+            _ => DeviceIcon::Battery,
+        };
+        let tone = if d["stale"] == true { LevelTone::Cached }
+            else if d["charging"] == true { LevelTone::Charging }
+            else if f64::from(pct) <= threshold { LevelTone::Low }
+            else { LevelTone::Normal };
+        Some(DeviceLevel { icon, pct, tone })
+    })
+}
+
+pub(super) fn battery_cards(devices: &Value, lines: &mut Vec<String>) {
+    for d in visible_batteries(devices) {
         lines.push(string(&d["name"]).into());
         lines.push(format!("{}{}%", battery_prefix(d), d["pct"]));
     }
@@ -105,6 +149,34 @@ pub fn lyrics(raw:&str)->Vec<(f64,String)>{
 mod tests{
     use super::*;
     use serde_json::json;
+    #[test]
+    fn compact_levels_filter_and_preserve_the_detail_order() {
+        use DeviceIcon::*;
+        use LevelTone::*;
+        let mut data=json!({"threshold":15,"devices":[
+            {"type":"other","pct":null},{"type":"other","pct":-1},{"pct":101},
+            {"type":"headset","pct":70,"presence":"disconnected"},
+            {"type":"mouse","pct":0,"stale":true,"charging":true},
+            {"type":"headset","pct":100},{"type":"gamepad","pct":15}
+        ]});
+        assert_eq!(battery_strip(&data),[
+            Some(DeviceLevel{icon:Mouse,pct:0,tone:Cached}),
+            Some(DeviceLevel{icon:Headset,pct:100,tone:Normal}),
+            Some(DeviceLevel{icon:Gamepad,pct:15,tone:Low}),
+        ]);
+        let more=data["devices"].as_array_mut().unwrap();
+        more.push(json!({"type":"keyboard","pct":4,"charging":true}));
+        more.push(json!({"type":"mouse","pct":80}));
+        assert_eq!(battery_strip(&data),[
+            Some(DeviceLevel{icon:Headset,pct:100,tone:Normal}),
+            Some(DeviceLevel{icon:Gamepad,pct:15,tone:Low}),
+            Some(DeviceLevel{icon:Keyboard,pct:4,tone:Charging}),
+        ]);
+        let data=json!({"devices":[{"pct":0,"type":"other"}]});
+        assert_eq!(battery_strip(&data),[Some(DeviceLevel{icon:Battery,pct:0,tone:Low}),None,None]);
+        assert_eq!(battery_strip(&Value::Null),[None;3]);
+    }
+
     #[test]
     fn cached_battery_preserves_live_slots_and_skips_unknown_or_disconnected() {
         let mut devices = json!([

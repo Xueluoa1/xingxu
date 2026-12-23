@@ -40,6 +40,7 @@ impl Island {
         let mask=window::Mask::new(input,r.right-r.left,r.bottom-r.top)?;
         let now=Instant::now();
         let mut island=Self{music:Music::default(),gpu:Some(gpu),visual,input,mask,rect:r,geom,motion,start:now,
+            batteries:Default::default(),
             expand:Spring::new(0.,motion),notify:Spring::new(0.,motion),
             clock:Clock::new(hz,s["fpsCap"].as_u64()),source:Compositor::new(),opened:false,
             hot:Hit::None,held_closed:false,hovered:false,changed:now,manual:false,last_click:None,moving:false,dirty:true,shape_dirty:true,visible:false,
@@ -208,6 +209,16 @@ impl Island {
             SetPropW(self.input,windows_sys::w!("XingXu.Mode"),new_mode as usize as _);
             SetPropW(self.input,windows_sys::w!("XingXu.Changes"),self.transitions as _);
         }}
+        if compact==4 && !self.opened && notice.is_null() {
+            let levels=cards::battery_strip(&self.live["peripherals"]);
+            if self.batteries!=levels || !self.lines.is_empty() {
+                self.batteries=levels;
+                self.lines.clear();
+                self.dirty=true;
+            }
+            self.sync_spectrum();
+            return
+        }
         let weather=&self.weather[self.city.as_str()];
         let rate=|key:&str| {
             let kb=self.sys[key].num(0.)/1024.;
@@ -284,7 +295,7 @@ impl Island {
             }
         }else{
             match mode{
-                "music"=>lines.push(track()),"weather"=>lines.push(wx()),"battery"=>lines.push(cards::battery_summary(devices)),"fps"=>lines.push(fps()),
+                "music"=>lines.push(track()),"weather"=>lines.push(wx()),"fps"=>lines.push(fps()),
                 _=>lines.extend([rate("down"),percent("cpu"),percent("mem")]),
             }
         }

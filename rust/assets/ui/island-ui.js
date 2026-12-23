@@ -174,17 +174,32 @@ function paintQuotas(){
   html('#quotaPanel','<div class="quota-line"><strong><button data-quota-back aria-label="返回">‹</button>AI 剩余额度</strong><b class="q-five">5 小时</b><b class="q-week">每周</b><button aria-label="收起">×</button></div><div class="quota-list">'+
     rows.map(a=>a.value!=null?'<div class="quota-line quota-extra"><strong>'+esc(a.name)+'</strong><b class="q-five">'+esc(a.value)+'</b></div>':'<div class="quota-line"><strong>'+quotaIcon(a)+esc(a.name)+'</strong><b class="q-five">'+pct(a.five)+'</b><b class="q-week">'+pct(a.week)+'</b></div>').join('')+'</div>');
 }
+function batteryHead(){
+  // As in the native panel, reserve space for live readings and keep monitor order.
+  const rows=live.peripherals.devices.filter(d=>Number.isInteger(d.pct)&&d.pct>=0&&d.pct<=100&&d.presence!=='disconnected');
+  let cachedSlots=3;
+  for(const d of rows)if(!d.stale&&--cachedSlots===0)break;
+  const indicators=[];
+  for(const d of rows){
+    if(d.stale){
+      if(!cachedSlots)continue;
+      cachedSlots--;
+    }
+    const title=esc(d.name+' · '+batteryText(d));
+    const icon=deviceGlyph[d.type]||deviceGlyph.device;
+    indicators.push('<span class="indicator" title="'+title+'" aria-label="'+title+'" style="--level:'+level(d)+'">'+ico(icon)+'<span>'+(d.stale?'<small>上次 </small>':'')+d.pct+'%</span></span>');
+    if(indicators.length===3)break;
+  }
+  return ['',indicators.join('')||'暂无电量',''];
+}
 function compact(mode,side){
   if(mode.startsWith('quota'))return quotaHead(live.quotas?.[Number(mode.slice(5))]);
+  if(mode==='battery')return batteryHead();
   const m=LIVE.media,s=LIVE.sys,t=new Date(),w=wxFor();
   if(mode==='music')return [art(m?.thumbUrl,WTYPES.music.ic),esc(m?.title||'暂无播放'),m?.playing?beats:''];
   if(mode==='fps'){const {g,n,unit}=fpsInfo(),low=LIVE.fps.round?.low;
     return ['<span class="tag">'+unit+'</span>',String(n),g?'Low '+(Number.isFinite(low)?Math.round(low):'—')+(side?'':' · '+Number(g.ms||0).toFixed(1)+'ms'):'刷新率'];}
   if(mode==='weather')return [ico(WTYPES.weather.ic),w&&!w.err?w.temp+'° '+esc(cityOf()):esc(cityOf()||'天气'),t.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})];
-  if(mode==='battery'){
-    const d=lowDevices(true);
-    return ['',d.length?d.slice(0,side?1:3).map(i=>'<span class="indicator" title="'+esc(i.name)+'" style="--level:'+level(i)+'">'+ico(deviceGlyph[i.type]||deviceGlyph.device)+batteryText(i)+'</span>').join(''):'暂无电量',''];
-  }
   return [side?ico(WTYPES.sys.ic):'','↓ '+fmtRate(s.down)+'/s',side?'CPU '+Math.round(s.cpu)+'%':'· CPU '+Math.round(s.cpu)+'% / 内存 '+Math.round(s.mem)+'%'];
 }
 function noticeView(n){
@@ -205,7 +220,7 @@ function layout(){
   const mini=live.full&&s.fullscreen==='mini',mode=activeMode();
   const rotating=s.autoCycle&&availableModes().length>1;
   const state=opened?'expanded':live.notice?'hud':s.form==='strip'&&!rotating&&!mini&&!s.timer?.end?'breath':'collapsed';
-  const prevState=root.dataset.state,gap=s.form==='notch'?0:s.gap,ends=['notch','split'].includes(s.form)&&state==='collapsed'&&!mode.startsWith('quota');
+  const prevState=root.dataset.state,gap=s.form==='notch'?0:s.gap,ends=['notch','split'].includes(s.form)&&state==='collapsed'&&mode!=='battery'&&!mode.startsWith('quota');
   const stripSpan=side?96:108;
   $('#stripBridge').hidden=!(opened&&s.form==='strip'&&s.trigger==='hover'&&gap>0);
   root.style.setProperty('--strip-span',stripSpan+'px');
@@ -230,7 +245,9 @@ function layout(){
   stage.style.width=innerWidth/z+'px';stage.style.height=innerHeight/z+'px';stage.style.transform='scale('+z+')';
   const drawerWidth=Math.min(isDeck()?398:side?332:424,innerWidth/z-(side?gap:0));
   const drawerHeight=Math.min(quotaOpen?204:isDeck()?160:side?276:204,innerHeight/z-(side?0:gap));
-  const sizes=state==='breath'?(side?[s.thickness,stripSpan]:[stripSpan,s.thickness]):state==='expanded'?[drawerWidth,drawerHeight]:state==='hud'?[316,56]:ends?(side?(s.form==='notch'?[38,212]:[40,208]):s.form==='notch'?[236,35]:[232,36]):side?[40,154]:[((mode.startsWith('quota')?258:{fps:232,music:244,system:250,battery:218,weather:200}[mode]))+(s.timer?.end?20:0),36];
+  const sizes=state==='breath'?(side?[s.thickness,stripSpan]:[stripSpan,s.thickness]):state==='expanded'?[drawerWidth,drawerHeight]:state==='hud'?[316,56]:
+    mode==='battery'?(side?[78,154]:[s.timer?.end?252:232,36]):
+    ends?(side?(s.form==='notch'?[38,212]:[40,208]):s.form==='notch'?[236,35]:[232,36]):side?[40,154]:[((mode.startsWith('quota')?258:{fps:232,music:244,system:250,weather:200}[mode]))+(s.timer?.end?20:0),36];
   const width=Math.min(sizes[0],state==='collapsed'&&!side?260:Infinity,innerWidth/z-(side&&state!=='breath'?gap:0));
   const height=Math.min(sizes[1],innerHeight/z-(!side&&state!=='breath'?gap:0));
   const radius=state==='expanded'?(s.r??PRESET_R[p]??22):s.form==='notch'?18:Math.min(width,height)/2;
@@ -276,23 +293,23 @@ function refreshHead(mode,side,state){
 function updateHead(mode,side,state){
   const n=live.notice,hud=state==='hud',v=hud?noticeView(n):compact(mode,side);
   if(hud&&n.kind==='otp')$('#cap').setAttribute('aria-label',n.copied?'已复制验证码':'复制验证码 '+n.code);else $('#cap').removeAttribute('aria-label');
-  const quota=state==='collapsed'&&mode.startsWith('quota');
-  if(side&&state==='collapsed'&&!quota&&mode!=='music'&&LIVE.media?.thumbUrl)v[0]=art(LIVE.media.thumbUrl,WTYPES.music.ic);
+  const ownIcons=state==='collapsed'&&(mode==='battery'||mode.startsWith('quota'));
+  if(side&&state==='collapsed'&&!ownIcons&&mode!=='music'&&LIVE.media?.thumbUrl)v[0]=art(LIVE.media.thumbUrl,WTYPES.music.ic);
   const s=S.island;
-  if(state==='collapsed'){
+  if(state==='collapsed'&&!ownIcons){
     const pet=(s.stickerGlobal||s.style==='pixel')&&s.sticker!=='none'&&s.form!=='strip'?stickerArt(s.sticker,s.customStickers):'';
     if(root.classList.contains('ends')){
-      const f=fpsInfo(),w=wxFor(),d=mode==='battery'?lowDevices(true)[0]:null,m=LIVE.media;
-      v[0]=mode==='music'?art(m?.thumbUrl,WTYPES.music.ic):ico(mode==='weather'?WTYPES.weather.ic:mode==='battery'?deviceGlyph.mouse:WTYPES.sys.ic);
+      const f=fpsInfo(),w=wxFor(),m=LIVE.media;
+      v[0]=mode==='music'?art(m?.thumbUrl,WTYPES.music.ic):ico(mode==='weather'?WTYPES.weather.ic:WTYPES.sys.ic);
       const br=side?'\n':' ';
       v[1]=s.timer?.end&&!manualMode&&!root.classList.contains('show-countdown')?fmt(Math.max(0,Math.ceil((s.timer.end-Date.now())/1000))):
         mode==='music'?(m?.playing?beats:'已暂停'):mode==='weather'?(w&&!w.err?w.temp+'°':'—')+br+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):
-        mode==='battery'?d?batteryText(d):'—':mode==='fps'?f.n+br+f.unit:Math.round(LIVE.sys.cpu)+'%'+br+(f.g?f.n+' FPS':'CPU');
+        mode==='fps'?f.n+br+f.unit:Math.round(LIVE.sys.cpu)+'%'+br+(f.g?f.n+' FPS':'CPU');
       v[2]='';
     }
-    if(pet&&!quota)v[0]=pet;
+    if(pet)v[0]=pet;
   }
-  html('#badge',v[0]);syncPixelPet();html('#first',v[1]);html('#second',v[2]);$('#badge').classList.toggle('playing',!quota&&!!LIVE.media?.playing);
+  html('#badge',v[0]);syncPixelPet();html('#first',v[1]);html('#second',v[2]);$('#badge').classList.toggle('playing',!ownIcons&&!!LIVE.media?.playing);
   const t=s.timer,backup=side&&state==='collapsed'&&mode!=='battery'?lowDevices()[0]:null;
   const chip=$('#timerChip'),hidden=state!=='collapsed'||!t?.end&&!backup;
   if(chip.hidden!==hidden)chip.hidden=hidden;

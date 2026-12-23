@@ -1,10 +1,12 @@
 //! DirectWrite layouts are retained between changes. All dimensions are DIPs.
 use super::*;
 use crate::island_native::ui::{self,Box2,Hit};
+use crate::island_native::cards::{BatteryStrip,DeviceIcon,LevelTone};
 use windows_numerics::Vector2;
 
 #[derive(Default)]
 pub struct View<'a>{
+    pub batteries:BatteryStrip,
     pub side_x:Option<f32>,
     pub scroll:Option<&'a std::cell::Cell<f32>>,
     pub music_accent:u32,pub bars:u64,pub lyrics:bool,
@@ -187,12 +189,82 @@ impl Paint<'_>{
         if total>3{self.pill(Box2(180.,82.+72.*start as f32/(total-3) as f32,3.,34.),1.5,DIM,0.65);}
         Ok(())
     }
+    fn device_icon(&self,icon:DeviceIcon,x:f32,y:f32,c:u32){
+        // Vector outlines use the existing brush and the same DIP scale as the digits.
+        let outline=|w:f32,h:f32,r:f32|{
+            let (cx,cy)=(self.x+x,self.y+y);
+            self.color(c,1.);
+            unsafe{self.r.surface.DrawRoundedRectangle(&D2D1_ROUNDED_RECT{
+                rect:D2D_RECT_F{left:cx-w,top:cy-h,right:cx+w,bottom:cy+h},
+                radiusX:r,radiusY:r},&self.r.brush,1.5,None)}
+        };
+        let dot=|dx:f32,dy:f32|self.pill(Box2(x+dx-1.,y+dy-1.,2.,2.),1.,c,1.);
+        match icon{
+            DeviceIcon::Mouse=>{
+                outline(5.3,7.6,5.);
+                self.pill(Box2(x-0.9,y-4.9,1.8,4.6),0.9,c,1.);
+            }
+            DeviceIcon::Headset=>{
+                for sign in [-1.,1.]{
+                    let p=[(0.,-6.8),(2.5,-6.4),(4.7,-5.),(6.2,-2.9),(6.8,-0.4),(6.8,3.8)];
+                    for pair in p.windows(2){
+                        let [(u,v),(a,b)]=[pair[0],pair[1]];
+                        self.stroke(x+sign*u,y+v,x+sign*a,y+b,c);
+                    }
+                    self.pill(Box2(x+sign*5.6-2.,y,4.,6.6),1.7,c,1.);
+                }
+            }
+            DeviceIcon::Gamepad=>{
+                outline(8.4,5.6,4.);
+                self.stroke(x-5.7,y,x-1.1,y,c);
+                self.stroke(x-3.4,y-2.3,x-3.4,y+2.3,c);
+                dot(2.6,1.1);dot(5.,-1.2);
+            }
+            DeviceIcon::Keyboard=>{
+                outline(8.,5.7,1.9);
+                for dx in [-5.,-1.7,1.7,5.]{dot(dx,-2.);dot(dx,0.8);}
+                self.pill(Box2(x-4.,y+2.8,8.,1.4),0.7,c,1.);
+            }
+            DeviceIcon::Battery=>{
+                outline(7.,4.5,1.7);
+                self.pill(Box2(x+8.3,y-2.,1.5,4.),0.75,c,1.);
+                self.pill(Box2(x-5.,y-2.5,5.8,5.),0.6,c,1.);
+            }
+        }
+    }
+    fn device_strip(&mut self,v:&View,side:bool)->Result<()>{
+        let count=v.batteries.iter().flatten().count();
+        if count==0 {
+            return if side {self.label("暂无电量",Box2(-36.,42.,72.,28.),12,DIM,false)}
+                else {self.label("暂无外设电量",Box2(-112.,3.,194.,30.),13,DIM,false)}
+        }
+        for (i,item) in v.batteries.iter().flatten().enumerate(){
+            let offset=i as f32-(count as f32-1.)*0.5;
+            let (cx,y)=if side{(if v.dots!=0{-4.}else{0.},56.+32.*offset)}
+                else{(-15.+offset*if count==2{90.}else{70.},18.)};
+            let (color,ink)=match item.tone {
+                LevelTone::Cached=>(DIM,DIM),
+                LevelTone::Low=>(GOLD,GOLD),
+                LevelTone::Charging=>(MINT,MINT),
+                LevelTone::Normal=>(MINT,WHITE),
+            };
+            let cached=item.tone==LevelTone::Cached;
+            let size=if side || cached{12}else{14};
+            let w=match item.pct{100=>40.,0..=9=>24.,_=>32.};
+            self.device_icon(item.icon,cx-(w+5.)*0.5,y,color);
+            let x=cx+11.5;
+            if cached{self.label("上次",Box2(x-19.,y-13.5,38.,12.),9,DIM,false)?;}
+            let mid=if cached{y+5.}else{y};
+            self.label(&format!("{}%",item.pct),Box2(x-21.,mid-9.,42.,18.),size,ink,true)?;
+        }
+        Ok(())
+    }
     fn vertical(&mut self,lines:&[String],v:&View)->Result<()>{
         for (i,c) in [MINT,GOLD].into_iter().enumerate(){
             if v.dots&(1<<i)!=0{self.pill(Box2(22.,16.+i as f32*9.,6.,6.),3.,c,1.);}
         }
         let quota=v.mode==9 && lines.len()>=4;
-        if !quota && !self.sticker(0.,25.){
+        if v.mode!=4 && !quota && !self.sticker(0.,25.){
             if let Some((art,_))=&self.r.art{
                 unsafe{self.r.surface.DrawBitmap(art,Some(&D2D_RECT_F{left:self.x-12.,top:self.y+13.,right:self.x+12.,bottom:self.y+37.}),1.,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,None);}
             }else{
@@ -200,7 +272,8 @@ impl Paint<'_>{
                 self.label(name,Box2(-32.,13.,64.,24.),12,MINT,true)?;
             }
         }
-        if quota {self.quota(lines,true)?;}
+        if v.mode==4 {self.device_strip(v,true)?;}
+        else if quota {self.quota(lines,true)?;}
         else if lines.len()==3{
             self.label(&lines[0],Box2(-40.,41.,80.,20.),11,WHITE,true)?;
             for (i,name) in ["CPU","RAM"].into_iter().enumerate(){
@@ -227,7 +300,7 @@ impl Paint<'_>{
         }
         if v.hot==Hit::Body{self.pill(Box2(-124.,4.,216.,28.),14.,WHITE,0.075);}
         let quota=v.mode==9 && lines.len()>=4;
-        if !quota && !self.sticker(-109.,18.){
+        if v.mode!=4 && !quota && !self.sticker(-109.,18.){
             if let Some((art,_))=&self.r.art{
                 unsafe{self.r.surface.DrawBitmap(art,Some(&D2D_RECT_F{left:self.x-119.,top:self.y+8.,right:self.x-99.,bottom:self.y+28.}),1.,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,None);}
             }else{
@@ -236,7 +309,8 @@ impl Paint<'_>{
                 }
             }
         }
-        if quota {self.quota(lines,false)?;}
+        if v.mode==4 {self.device_strip(v,false)?;}
+        else if quota {self.quota(lines,false)?;}
         else if lines.len()==3{
             self.arrow(-89.,18.,true,MINT);
             self.label(&lines[0],Box2(-84.,3.,63.,30.),11,WHITE,true)?;

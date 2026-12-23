@@ -96,6 +96,53 @@ fn video_title_never_opens_an_empty_notice_bubble()->Result<()>{
 }
 
 #[test]
+fn rotation_renders_three_device_icons_without_repainting_unchanged_readings()->Result<()>{
+    use super::cards::{DeviceIcon,LevelTone};
+    native::initialize();
+    let settings=json!({"form":"capsule","contents":["system","battery"],"autoCycle":true,
+        "cycleSeconds":5,"scale":110,"trigger":"hover","sticker":"cat","stickerGlobal":true});
+    let r=native::rect(0,0,560,300);
+    let w=Window::new("island","星叙 · 外设轮播测试",r)?;
+    let mut i=Island::new(w.0,r,1.,165,&settings)?;
+    i.visible=true;
+    let mut live=json!({"peripherals":{"devices":[
+        {"type":"mouse","name":"无线鼠标","pct":70},
+        {"type":"headset","name":"耳机","pct":70},
+        {"type":"gamepad","name":"手柄","pct":50}
+    ]}});
+    i.event("island:live",live.clone());
+    assert_eq!(i.compact,1);
+    i.rotated=Instant::now()-Duration::from_secs(6);
+    i.second(false);
+    assert_eq!(i.compact,4);
+    assert_eq!(i.batteries.map(|d|d.unwrap().icon),[DeviceIcon::Mouse,DeviceIcon::Headset,DeviceIcon::Gamepad]);
+    assert_eq!(i.batteries.map(|d|d.unwrap().pct),[70,70,50]);
+    i.paint()?;
+    live["peripherals"]["devices"][0]["at"]=json!(123);
+    i.event("island:live",live.clone());
+    i.second(false);
+    assert!(!i.dirty);
+    live["peripherals"]["devices"][0]["stale"]=json!(true);
+    i.event("island:live",live.clone());
+    assert!(i.dirty && i.batteries[0].unwrap().tone==LevelTone::Cached);
+    i.paint()?;
+    live["peripherals"]["devices"][0]["pct"]=json!(68);
+    live["peripherals"]["devices"][0]["stale"]=json!(false);
+    i.event("island:live",live);
+    assert!(i.dirty && i.batteries[0].unwrap().pct==68);
+    i.hover(true,280,24);
+    i.changed=Instant::now()-Duration::from_secs(1);
+    i.hover(true,280,24);
+    assert!(i.opened && i.tab==5);
+    assert_eq!(&i.lines[2..],["无线鼠标","68%","耳机","70%","手柄","50%"]);
+    i.open(false);
+    assert_eq!(i.compact,4);
+    i.cycle();
+    assert_eq!(i.compact,1);
+    Ok(())
+}
+
+#[test]
 fn paired_mouse_and_headset_survive_cached_scan_and_recover_in_place()->Result<()>{
     native::initialize();
     let s=json!({"form":"capsule","compact":"system","contents":["system","battery"],"scale":100,"trigger":"click"});
