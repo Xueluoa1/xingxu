@@ -1,4 +1,4 @@
-use super::{otp, vault, Endpoint, MailResult, Stop};
+use super::{otp, Endpoint, MailResult, Stop};
 use native_tls::{TlsConnector, TlsStream};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -53,18 +53,33 @@ fn public_ip(a: IpAddr) -> bool {
         }
     }
 }
+// Some DNS proxies map an IMAP hostname to a virtual address before
+// routing by name. Limit this case to the matching built-in provider on
+// implicit TLS. Custom endpoints still require a public address.
+fn allowed_address(ep:&Endpoint,ip:IpAddr)->bool{
+    if public_ip(ip){return true}
+    let IpAddr::V4(v4)=ip else{return false};
+    if !matches!(v4.octets(),[198,18,_,_]) || ep.port!=993{return false}
+    matches!((ep.email.split_once('@').map(|(_,domain)|domain),ep.host.as_str()),
+        (Some("qq.com"|"foxmail.com"|"vip.qq.com"),"imap.qq.com") |
+        (Some("163.com"),"imap.163.com"))
+}
 pub(super) fn connect(
     ep: &Endpoint,
     secret: &str,
     stop: &Stop,
 ) -> MailResult<Session<TlsStream<TcpStream>>> {
+    let wire=connect_tls(ep,stop)?;
+    Session::login(wire, &ep.email, secret)
+}
+fn connect_tls(ep:&Endpoint,stop:&Stop)->MailResult<TlsStream<TcpStream>>{
     let tls = TlsConnector::new().map_err(|_| "Windows TLS 初始化失败")?;
     let addrs = (ep.host.as_str(), ep.port)
         .to_socket_addrs()
         .map_err(|_| "邮箱服务器域名解析失败")?;
     let until = Instant::now() + TIMEOUT;
     let mut stream = None;
-    for addr in addrs.filter(|a| public_ip(a.ip())).take(8) {
+    for addr in addrs.filter(|a| allowed_address(ep,a.ip())).take(8) {
         let left = until.saturating_duration_since(Instant::now());
         if stop.stopped() || left.is_zero() {
             break;
@@ -84,7 +99,34 @@ pub(super) fn connect(
     if stop.stopped() {
         return Err(IO);
     }
-    Session::login(wire, &ep.email, secret)
+    Ok(wire)
+}
+#[test]
+#[ignore="requires live IMAP TLS endpoints, no login"]
+fn provider_tls_only(){
+    for domain in ["qq.com","163.com"]{
+        let ep=Endpoint::parse(&serde_json::json!({"email":format!("test@{domain}")})).unwrap();
+        let _wire=connect_tls(&ep,&Stop::default()).expect("provider TLS handshake");
+        println!("{} TLS verified",ep.host);
+    }
+}
+#[test]
+fn proxy_dns_is_limited_to_matching_mail_provider(){
+    let mut ep=Endpoint{email:"test@qq.com".into(),host:"imap.qq.com".into(),port:993};
+    let proxy="198.18.0.12".parse().unwrap();
+    assert!(allowed_address(&ep,proxy));
+    for local in ["127.0.0.1","10.0.0.1","192.168.2.1","169.254.169.254","::1","::ffff:127.0.0.1","198.19.0.1"]{
+        assert!(!allowed_address(&ep,local.parse().unwrap()));
+    }
+    ep.host="imap.163.com".into();
+    assert!(!allowed_address(&ep,proxy));
+    ep.email="test@163.com".into();
+    assert!(allowed_address(&ep,proxy));
+    ep.port=143;
+    assert!(!allowed_address(&ep,proxy));
+    ep.port=993;ep.host="imap.example.com".into();
+    assert!(!allowed_address(&ep,proxy));
+    assert!(allowed_address(&ep,"1.1.1.1".parse().unwrap()));
 }
 impl<T: Read + Write> Session<T> {
     fn read_line(&mut self) -> MailResult<String> {
@@ -165,11 +207,18 @@ impl<T: Read + Write> Session<T> {
             return Err(BAD);
         }
         let cap = s.cmd("CAPABILITY")?;
-        let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-        let mut login = format!("LOGIN {} {}", quote(email), quote(secret));
-        let auth = s.cmd(&login);
-        unsafe { vault::wipe(login.as_bytes_mut()) }
-        let auth = auth?;
+        let mut login = crate::vault::Secret(String::with_capacity(12 + 2*(email.len()+secret.len())));
+        login.0.push_str("LOGIN");
+        for value in [email, secret] {
+            login.0.push_str(" \"");
+            for ch in value.chars() {
+                if matches!(ch, '\\' | '"') { login.0.push('\\'); }
+                login.0.push(ch);
+            }
+            login.0.push('"');
+        }
+        let auth = s.cmd(&login.0)?;
+        drop(login);
         if !auth.ok {
             return Err(AUTH);
         }

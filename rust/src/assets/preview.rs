@@ -128,7 +128,7 @@ fn eligible(ty: &str, bytes: &[u8]) -> bool {
                 match &chunk[4..] {
                     b"acTL" | b"eXIf" => return false,
                     b"IDAT" => return true,
-                    _ => offset += 12 + u32::from_be_bytes(chunk[..4].try_into().unwrap()) as usize,
+                    _ => offset += 12 + u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize,
                 }
             }
             false

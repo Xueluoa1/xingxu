@@ -94,44 +94,66 @@ function pageIsland(){
   const segment=(name,k,labels,sub)=>row(name,seg('island.'+k,labels,s[k]),sub);
   const checks=Object.entries(capsuleNames).map(([k,n])=>{
     const on=s.contents.includes(k);return '<button class="chk '+(on?'on':'')+'" aria-pressed="'+on+'" data-imode="'+k+'"><i class="i">'+(on?IC.check:'')+'</i>'+n+'</button>';
-  }).join('');
+  }).join('')+'<button class="chk '+(s.aiQuotaAlerts?'on':'')+'" aria-pressed="'+!!s.aiQuotaAlerts+'" data-ext-alert="ai_quota"><i class="i">'+(s.aiQuotaAlerts?IC.check:'')+'</i>AI 额度</button>';
   queueMicrotask(()=>{paintIslandStatus(islandStatus);X.island('status').then(paintIslandStatus);});
-  return '<h2>灵动岛</h2>'+(!s.tutorialDone?'<div class="card">'+row('第一次使用灵动岛？',btn('coach','开始实操')+btn('dismissCoach','关闭'),'跟着屏幕边缘的提示，体验四个手势。')+'</div>':'')+'<div class="card" id="ccCoach" hidden><span></span> '+btn('skipCoach','跳过')+'</div><h3>启用与停靠位置</h3><div class="card">'+
-    row('启用灵动岛',sw('on.island',S.on.island),'Alt + Shift + I 快速显隐')+
+  const tabs={place:'位置与交互',look:'外观',contents:'胶囊内容',alerts:'提醒',tools:'工具',performance:'性能'};
+  return '<div class="cc-heading"><h2>灵动岛</h2><div class="sp"></div>'+namedSw('on.island',S.on.island,'启用灵动岛')+'</div>'+
+    CCPreview.island()+ccTabs(tabs,section||'place')+
+    '<div class="card" id="ccCoach" hidden><span></span> '+btn('skipCoach','跳过')+'</div>'+
+    panelStart('place','place')+
+    (!s.tutorialDone?'<div class="card">'+row('第一次使用灵动岛？',btn('coach','开始实操')+btn('dismissCoach','关闭'),'跟着屏幕边缘的提示，体验四个手势。')+'</div>':'')+
+    '<div class="card">'+
     row('显示在',sel('island.display',[['follow','跟随桌面插件所在屏'],...ENV.displays.map(d=>[d.id,esc(dispName(d))])],s.display))+
     segment('吸附边缘','edge',{top:'顶部',left:'左侧',right:'右侧'})+
     slider('边缘位置偏移','offset',-45,45,'%',s.offset,btn('center','居中'))+
     slider('距屏幕边缘间距','gap',0,24,' px')+'</div>'+
-    '<h3>形态与防误触交互</h3><div class="card">'+segment('收起态形态','form',{capsule:'居中胶囊',strip:'呼吸条',notch:'贴边刘海',split:'双端胶囊'})+
-    row('展开风格',sel('island.style',[['workbench','工作台'],['glow','曜石光带'],['pixel','像素萌宠'],['terminal','极客终端'],['vinyl','纯粹黑胶']],s.style))+
-    (s.form==='strip'?slider('呼吸条粗细','thickness',3,8,' px'):'')+
+    '<div class="card">'+
     segment('展开触发方式','trigger',{hover:'悬停展开',click:'单击展开',double:'双击展开'},
       s.form!=='strip'?'勾选多项轮换内容后，顶部点最右侧五分之一、侧边点最下端五分之一切换信息，其余区域按所选手势展开。':'')+
     (s.trigger==='hover'?slider('悬停展开延迟','delay',100,800,' ms'):'')+
     segment('全屏游戏 / 视频时','fullscreen',{hide:'自动隐藏',mini:'仅保留迷你态',show:'保持显示'})+'</div>'+
+    '<div class="cc-bottom">'+btn('coach','开始 30 秒实操引导')+btn('reset','恢复灵动岛默认设置')+'</div></section>'+
+    panelStart('look')+'<div class="card">'+segment('收起态形态','form',{capsule:'居中胶囊',strip:'呼吸条',notch:'贴边刘海',split:'双端胶囊'})+
+    row('展开风格',sel('island.style',[['workbench','工作台'],['glow','曜石光带'],['pixel','像素萌宠'],['terminal','极客终端'],['vinyl','纯粹黑胶']],s.style))+
+    (s.form==='strip'?slider('呼吸条粗细','thickness',3,8,' px'):'')+
+    '</div>'+
     '<h3>外观与样式</h3><div class="card">'+row('样式预设',btn('global',s.preset?'跟随全局样式预设':'✓ 跟随全局样式预设'))+
     presetCards('island',p)+slider('背景不透明度','op',20,100,'%')+slider('整体缩放比例','scale',80,135,'%')+
     row('强调色',col('island.ac',s.ac||PRESET_AC[p])+btn('ac','跟随预设'))+
     row('自定义背景色',col('island.bg',s.bg||PRESET_BASE[p])+btn('bg','使用预设'))+
     slider('展开面板圆角','r',10,34,' px',s.r??PRESET_R[p]??22,btn('r','默认'))+row('字体',sel('island.font',FONTS,s.font))+'</div>'+
-    '<h3>动态贴纸工坊</h3><div class="card">'+row('动态贴纸',btn('sticker-import','导入图片…'),'GIF、WebP、PNG、APNG、SVG · 每张最多 12 MB')+
+    '<h3>动态贴纸工坊</h3><div class="card">'+row('动态贴纸',btn('sticker-import','导入图片…'),'GIF、WebP、PNG、JPG、APNG、SVG · 每张最多 12 MB')+
     '<div class="sticker-grid">'+[...Object.entries(stickerNames),...s.customStickers.map(i=>[i.id,i.name])].map(([id,name])=>
       '<div><button data-sticker="'+esc(id)+'" aria-pressed="'+(id===s.sticker)+'">'+(stickerArt(id,s.customStickers)||'—')+'<small>'+esc(name)+'</small></button>'+
       (id.startsWith('custom_')?'<button data-island="sticker-remove" data-id="'+esc(id)+'" aria-label="删除贴纸 '+esc(name)+'">×</button>':'')+'</div>').join('')+'</div>'+
     toggle('所有风格显示端头贴纸','stickerGlobal')+toggle('像素锐化','stickerPixelated')+slider('贴纸缩放','stickerScale',80,130,'%')+
-    toggle('成功投递后移出中转站','shelfAutoRemove')+'</div>'+
-    '<h3>胶囊内容与灵动提醒</h3><div class="card">'+row('胶囊轮换内容',checks)+
+    '</div></section>'+
+    panelStart('contents')+'<div class="card">'+row('胶囊轮换内容',checks)+
+    row('AI 额度双环','<button class="btn sm" data-ext-settings="ai_quota">监控设置 ›</button>','仅显示已开启监控的平台。单平台直接显示百分比，多平台并排显示，悬停查看明细。外圈为 5 小时，内圈为每周。')+
     toggle('自动轮播','autoCycle','收起时按顺序显示勾选的内容。展开灵动岛或出现提醒时暂停。')+
     slider('每项停留时间','cycleSeconds',2,60,' 秒')+
     toggle('启用音乐与歌词','music')+toggle('播放音乐时优先显示音乐胶囊','autoMusic')+toggle('运行游戏时优先显示 FPS 胶囊','autoFps')+
-    toggle('跟随当前专辑封面色','coverColor')+toggle('音量、麦克风与锁定键提醒','osdAlerts')+
+    toggle('跟随当前专辑封面色','coverColor')+'</div></section>'+
+    panelStart('alerts')+'<div class="card">'+row('组件联动','<button class="btn sm" data-goto="components">管理组件与联动 ›</button>','AI 额度、系统通知等 5 个组件的上岛提醒')+
+    toggle('音量、麦克风与锁定键提醒','osdAlerts')+
+    toggle('切歌自动弹卡','trackAlerts')+toggle('外设电量提醒','alerts','仅在低电量、设备连接或休眠唤醒时提醒')+toggle('番茄专注完成弹窗','timerAlerts')+
+    '</div><h3>邮箱验证码</h3><div class="card">'+
     toggle('邮箱验证码上岛提醒','otpAlerts','绑定个人邮箱后，新验证码会在灵动岛显示，点击即可复制。')+
     renderMailboxSection(s)+
+    '</div></section>'+
+    panelStart('tools')+'<div class="card">'+
+    row('外设监视器',btn('refresh','立即刷新电量')+btn('monitor','打开外设监视器'),'<span id="islandStatus"></span>')+'</div>'+
+    '<h3>剪贴板</h3><div class="card">'+
     toggle('收录剪贴板图片与文字','clipboardEnabled','会话内最多保留 12 张图片和 30 条文字')+toggle('外部复制结果提醒','clipboardAlerts')+
     row('剪贴板记录',btn('clips-clear','清空剪贴板'),'同时清空星叙记录与 Windows 当前剪贴板')+
-    toggle('切歌自动弹卡','trackAlerts')+toggle('外设电量提醒','alerts','仅在低电量、设备连接或休眠唤醒时提醒')+toggle('番茄专注完成弹窗','timerAlerts')+
-    row('外设监视器',btn('refresh','立即刷新电量')+btn('monitor','打开外设监视器'),'<span id="islandStatus"></span>')+'</div>'+
-    '<div style="display:flex;gap:8px;margin-top:12px">'+btn('coach','开始 30 秒实操引导')+btn('reset','<i class="i">&#xE777;</i> 恢复灵动岛默认设置')+btn('clear','清空中转站暂存（'+s.shelf.length+' 项）')+'</div>';
+    '</div><h3>文件中转站</h3><div class="card">'+
+    toggle('成功投递后移出中转站','shelfAutoRemove')+
+    row('中转站暂存',btn('clear','清空中转站暂存（'+s.shelf.length+' 项）'))+'</div></section>'+
+    panelStart('performance')+'<div class="card">'+
+    segment('渲染方式','renderer',{native:'原生 GPU',webview:'WebView2'},'顶部胶囊和刘海支持原生渲染。侧边、细条、分体、部分贴纸和复杂面板使用 WebView2。')+
+    row('动画帧率',seg('island.fpsCap',{auto:'跟随屏幕',30:'30',60:'60',120:'120',165:'165'},String(s.fpsCap)),'原生动画帧率上限，单位 Hz。静止时停止动画。')+
+    slider('液态融合强度','liquidFusion',0,100,'%')+
+    '</div></section>';
 }
 
 function ensureMailModal(){

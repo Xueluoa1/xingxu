@@ -1,5 +1,7 @@
 #[path = "music_state.rs"]
 mod music_state;
+mod native_weather;
+mod weather_schedule;
 #[path = "notice.rs"]
 mod notice;
 #[path = "periph.rs"]
@@ -78,6 +80,29 @@ pub fn fetch(url: &str) -> Option<Value> {
         .then(|| serde_json::from_slice(&out.stdout).ok())
         .flatten()
 }
+pub(crate) fn track_key(media: &Value) -> String {
+    if media.is_null() { return String::new() }
+    format!("{}|{}", string(&media["title"]), string(&media["artist"]))
+}
+
+pub(crate) fn seek_target(media: &Value, sec: f64, key: &str) -> Option<f64> {
+    let duration = media["dur"].as_f64()?;
+    (sec.is_finite() && sec >= 0. && duration > 0. && key == track_key(media))
+        .then(|| sec.min(duration))
+}
+
+#[test]
+fn seek_checks_the_rendered_track_and_valid_time() {
+    let m = json!({"title":"曲目","artist":"歌手","dur":90});
+    let key = track_key(&m);
+    assert_eq!(seek_target(&m,45.,&key),Some(45.));
+    assert_eq!(seek_target(&m,91.,&key),Some(90.));
+    for invalid in [-1.,f64::NAN] {assert_eq!(seek_target(&m,invalid,&key),None)}
+    assert_eq!(seek_target(&m,5.,""),None);
+    assert_eq!(seek_target(&json!({"title":"下一首","artist":"歌手","dur":90}),5.,&key),None);
+    assert_eq!(seek_target(&json!({"dur":0}),5.,"|"),None);
+}
+
 pub struct WeatherRequest {
     pub role: String,
     pub serial: u64,
@@ -91,6 +116,7 @@ struct CoverRequest {
     started:Instant,
 }
 pub struct Services {
+    pub extensions:crate::widgets::Runtime,
     pub mail: crate::mailbox::Mail,
     pub media: Value,
     pub lyrics: Value,
@@ -113,16 +139,24 @@ pub struct Services {
     proc: Option<Child>,
     generation: u64,
     retry: Option<Instant>,
-    net: Option<(Instant, HashMap<u32, (u64, u64)>)>,
+    net: Option<crate::system::Network>,
     cpu: Option<(u64, u64)>,
     pub profile: PathBuf,
     monitor: periph::Monitor,
     pub net_jobs: usize,
     pub last_full: bool,
+    pub(crate) foreground: Option<RECT>,
+    pub(crate) active_window: HWND,
 }
 impl Services {
+    pub(crate) fn hold_native_notice(&mut self,reading:bool){
+        if self.notice.is_null(){return}
+        let id=self.notice["id"].clone();
+        self.notices.hold(&mut self.notice,&id,reading,config::now());
+    }
     pub fn new(p: &Path) -> Self {
         Self {
+            extensions:Default::default(),
             fps: crate::fps::Fps::new(p.join("fps")),
             taskbar: crate::taskbar::Taskbar::new(p),
             media: Value::Null,
@@ -151,9 +185,15 @@ impl Services {
             monitor: periph::Monitor::new(p),
             net_jobs: 0,
             last_full: false,
+            foreground: None,
+            active_window: std::ptr::null_mut(),
         }
     }
+    pub(crate) fn discard_extension(&mut self,k:&str){
+        self.notices.discard_kind(&mut self.notice,k);
+    }
     pub fn suspend(&mut self, bus: &Bus) {
+        self.extensions.suspend();
         self.mail.stop();
         self.sync_media(false, bus);
         self.clips.listen(None);
@@ -216,26 +256,8 @@ impl Services {
         }
     }
     pub fn is_full(&self, r: RECT) -> bool {
-        unsafe {
-            let w = GetForegroundWindow();
-            if w.is_null() || w == GetShellWindow() {
-                return false;
-            }
-            let mut class = [0u16; 128];
-            let n = GetClassNameW(w, class.as_mut_ptr(), 128);
-            if matches!(
-                String::from_utf16_lossy(&class[..n.max(0) as usize]).as_str(),
-                "Progman" | "WorkerW" | "Shell_TrayWnd" | "XingXu.Rust.Window"
-            ) {
-                return false;
-            }
-            let mut b: RECT = std::mem::zeroed();
-            GetWindowRect(w, &mut b) != 0
-                && b.left <= r.left
-                && b.top <= r.top
-                && b.right >= r.right
-                && b.bottom >= r.bottom
-        }
+        self.foreground.is_some_and(|b| b.left <= r.left && b.top <= r.top
+            && b.right >= r.right && b.bottom >= r.bottom)
     }
     fn sync_media(&mut self, want: bool, bus: &Bus) {
         if !want {
@@ -283,7 +305,11 @@ impl Services {
         {
             self.generation += 1;
             let epoch = self.generation;
-            let out = p.stdout.take().unwrap();
+            let Some(out) = p.stdout.take() else {
+                let _ = p.kill();
+                let _ = p.wait();
+                return;
+            };
             let b = bus.clone();
             self.proc = Some(p);
             std::thread::spawn(move || {
@@ -309,22 +335,14 @@ impl Services {
         false
     }
     pub fn track(&self) -> String {
-        if self.media.is_null() {
-            String::new()
-        } else {
-            format!(
-                "{}|{}",
-                string(&self.media["title"]),
-                string(&self.media["artist"])
-            )
-        }
+        track_key(&self.media)
     }
     pub fn lyric_path(&self) -> PathBuf {
         let mut id = URL_SAFE_NO_PAD.encode(self.track());
         id.truncate(120);
         self.profile.join("lyrics").join(format!("{id}.lrc"))
     }
-    fn sys(&mut self) -> Value {
+    fn sys(&mut self, disk:bool, network:bool) -> Value {
         unsafe {
             let (mut idle, mut kernel, mut user) =
                 (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
@@ -332,31 +350,26 @@ impl Services {
             let ticks = |v: FILETIME| ((v.dwHighDateTime as u64) << 32) | v.dwLowDateTime as u64;
             let (i, t) = (ticks(idle), ticks(kernel) + ticks(user));
             let cpu = self.cpu.replace((i, t)).map_or(0, |(old, all)| {
-                100u64.saturating_sub(100 * (i - old) / (t - all).max(1))
+                100u64.saturating_sub(100u64.saturating_mul(i.saturating_sub(old)) / t.saturating_sub(all).max(1))
             });
             let mut m: MEMORYSTATUSEX = std::mem::zeroed();
             m.dwLength = std::mem::size_of_val(&m) as u32;
             GlobalMemoryStatusEx(&mut m);
             let (mut avail, mut total, mut free) = (0, 0, 0);
-            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            if disk { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
                 native::wide("C:\\").as_ptr(),
                 &mut avail,
                 &mut total,
                 &mut free,
             );
-            let rows = crate::system::network();
-            let mut rates = (0., 0.);
-            if let Some((at, old)) = &self.net {
-                let dt = at.elapsed().as_secs_f64().max(0.001);
-                for (id, (rx, tx)) in &rows {
-                    if let Some((x, y)) = old.get(id) {
-                        rates.0 += rx.saturating_sub(*x) as f64 / dt;
-                        rates.1 += tx.saturating_sub(*y) as f64 / dt;
-                    }
-                }
             }
-            self.net = Some((Instant::now(), rows));
-            json!({"cpu":cpu,"mem":m.dwMemoryLoad,"disk":if total==0{0}else{100*(total-free)/total},"down":rates.0,"up":rates.1})
+            let rates = if network {
+                self.net.get_or_insert_with(Default::default).rates()
+            } else {
+                self.net = None;
+                (0., 0.)
+            };
+            json!({"cpu":cpu,"mem":m.dwMemoryLoad,"disk":if total==0{0}else{100u64.saturating_mul(total.saturating_sub(free))/total},"down":rates.0,"up":rates.1})
         }
     }
 }
@@ -369,6 +382,16 @@ impl Drop for Services {
     }
 }
 impl App {
+    pub(crate) fn release_page_requests(&mut self, role: &str) {
+        self.expire_weather(false);
+        for job in self.services.pending.values_mut() {
+            job.listeners.retain(|(r,_,_)| r != role);
+        }
+        self.expire_cover();
+        if let Some(job) = self.services.cover_request.as_mut() {
+            job.listeners.retain(|(r,_,_)| r != role);
+        }
+    }
     pub fn request_cover(&mut self,role:&str,owner:u64,id:u64,url:&str){
         if url.is_empty() || self.services.media["thumbUrl"]!=url {
             self.reply(role,owner,id,Value::Null);return;
@@ -382,21 +405,23 @@ impl App {
             if job.listeners.len()<32{job.listeners.push(waiter);}else{self.reply(role,owner,id,Value::Null);}
             return;
         }
+        let Some(p) = self.panes.get(role).filter(|p| p.serial == owner) else { return };
         self.services.cover_request=Some(CoverRequest{url:url.into(),listeners:vec![waiter],started:Instant::now()});
-        self.panes[role].post("sampleCover",vec![json!(url)]);
+        p.post("sampleCover",vec![json!(url)]);
     }
     pub fn finish_cover(&mut self,role:&str,owner:u64,url:&str,color:&Value){
         let Some(job)=self.services.cover_request.as_ref()else{return};
         if job.url!=url || !job.listeners.first().is_some_and(|(r,s,_)|r==role&&*s==owner){return;}
         let color=color.as_str().filter(|s|s.len()==7&&s.starts_with('#')&&s[1..].bytes().all(|b|b.is_ascii_hexdigit())).map_or(Value::Null,|s|json!(s));
-        let job=self.services.cover_request.take().unwrap();
+        let Some(job)=self.services.cover_request.take() else {return};
         self.services.cover=Some((job.url,color.clone()));
         for (r,s,id) in job.listeners{self.reply(&r,s,id,color.clone());}
     }
     fn expire_cover(&mut self){
         let Some(job)=self.services.cover_request.as_mut()else{return};
         if self.services.media["thumbUrl"]!=job.url{
-            for (r,s,id) in self.services.cover_request.take().unwrap().listeners{self.reply(&r,s,id,Value::Null);}
+            let Some(expired)=self.services.cover_request.take() else {return};
+            for (r,s,id) in expired.listeners{self.reply(&r,s,id,Value::Null);}
             return;
         }
         let Some((role,serial,_))=job.listeners.first() else{return};
@@ -405,7 +430,7 @@ impl App {
         job.listeners.retain(|(r,s,_)|self.panes.get(r).is_some_and(|p|p.serial==*s));
         if let Some((next,_,_))=job.listeners.first(){
             job.started=Instant::now();
-            self.panes[next].post("sampleCover",vec![json!(job.url)]);
+            if let Some(p)=self.panes.get(next) { p.post("sampleCover",vec![json!(job.url)]); }
         }else{self.services.cover_request=None;}
         self.reply(&role,serial,id,Value::Null);
     }
@@ -451,6 +476,7 @@ impl App {
             "osd" => cfg["osdAlerts"] == true,
             "otp" => cfg["otpAlerts"] == true,
             "timer" => cfg["timerAlerts"] == true,
+            k if crate::widgets::known(k)=>crate::widgets::alerts(&self.state,k),
             _ => cfg["alerts"] == true,
         };
         if !enabled {
@@ -471,7 +497,7 @@ impl App {
         true
     }
     pub fn notice_action(&mut self, cmd: &str, arg: &Value) {
-        let full = self.island_full();
+        let full = cmd == "notice-open" && self.island_full();
         let svc = &mut self.services;
         match cmd {
             "notice-hover" => svc.notices.hold(
@@ -523,6 +549,55 @@ impl App {
             self.clipboard_notice(ok, detail);
         }
     }
+    pub(crate) fn refresh_visibility(&mut self) {
+        if self.pause_reasons != 0 { return; }
+        if self.coach != 0 && self.island_full() { self.finish_coach(false); }
+        let mut visibility = vec![];
+        for (role, p) in &self.panes {
+            if role == "cc" || role=="weather-worker" {
+                continue;
+            }
+            let full = self.services.is_full(self.disp_rect(role));
+            let show = if role == "island" {
+                self.island_access != crate::native::IslandAccess::Hidden && (!full
+                    || self.state["island"]["fullscreen"] != "hide"
+                    || !self.services.notice.is_null()
+                    || self.services.notices.panel)
+            } else {
+                (role != "bar" || p.rect.right > p.rect.left) &&
+                    (!full || self.state["settings"]["fullpause"] != true)
+            };
+            if role == "island" && self.services.last_full != full {
+                self.services.last_full = full;
+                visibility.push((role.clone(), show, true));
+            } else if p.is_shown() != show {
+                visibility.push((role.clone(), show, false));
+            }
+        }
+        let visibility_changed=!visibility.is_empty();
+        for (role, show, live) in visibility {
+            let Some(p) = self.panes.get_mut(&role) else { continue };
+            p.visibility(show);
+            if live {
+                let v = self.live();
+                self.send(&role, "island:live", v);
+            }
+        }
+        if visibility_changed{self.sync_extensions();}
+    }
+    pub(crate) fn update_readings(&mut self, sample: bool) {
+        let island=self.panes.get_mut("island").filter(|p|p.is_shown())
+            .is_some_and(|p|p.island.as_mut().is_none_or(|i|i.second(sample)));
+        if !sample { return; }
+        let wants=|role:&str|self.panes.get(role).is_some_and(|p|p.is_shown()) && self.subscribed(role,"sys");
+        let desk=wants("desk")||wants("deskTop");
+        if !desk && !island && !wants("bar") {self.services.net=None;return}
+        let web_island=island && self.panes["island"].web.is_some();
+        let items=&self.state["sysItems"];
+        let sys=self.services.sys(web_island || (desk && items["disk"]!=false),
+                                  island || (desk && items["net"]!=false));
+        self.send_readings(&sys,island);
+    }
     pub fn tick_services(&mut self) {
         self.expire_cover();
         self.expire_weather(false);
@@ -544,10 +619,7 @@ impl App {
             self.broadcast("fps", &self.services.fps.snapshot(false));
             if self.services.fps.page { self.send("cc", "fps", self.services.fps.snapshot(true)); }
         }
-        if self.panes.keys().any(|role|self.subscribed(role,"sys")) {
-            let sys = self.services.sys();
-            self.broadcast("sys", &sys);
-        }
+
         if self.services.clips.polling_fallback() {
             if let Some(detail) = self.services.clips.capture(
                 self.controller.0, show_island && self.state["island"]["clipboardEnabled"] == true,
@@ -587,53 +659,8 @@ impl App {
             self.state["island"]["timer"] = Value::Null;
             self.update(old, "");
         }
-        if self.coach != 0 && self.island_full() { self.finish_coach(false); }
-        let mut visibility = vec![];
-        for (role, p) in &self.panes {
-            if role == "cc" {
-                continue;
-            }
-            let full = self.services.is_full(self.disp_rect(role));
-            let show = if role == "island" {
-                self.island_access != crate::native::IslandAccess::Hidden && (!full
-                    || self.state["island"]["fullscreen"] != "hide"
-                    || !self.services.notice.is_null()
-                    || self.services.notices.panel)
-            } else {
-                (role != "bar" || p.rect.right > p.rect.left) &&
-                    (!full || self.state["settings"]["fullpause"] != true)
-            };
-            if role == "island" && self.services.last_full != full {
-                self.services.last_full = full;
-                visibility.push((role.clone(), show, true));
-            } else if p.is_shown() != show {
-                visibility.push((role.clone(), show, false));
-            }
-        }
-        for (role, show, live) in visibility {
-            let p = self.panes.get_mut(&role).unwrap();
-            p.visibility(show);
-            if live {
-                let v = self.live();
-                self.send(&role, "island:live", v);
-            }
-        }
-        if active {
-            let city = string(&self.state["settings"]["city"]).trim().to_owned();
-            let source = string(&self.state["settings"]["wxSrc"]).to_owned();
-            if !city.is_empty()
-                && self.services.weather[&city]["at"].as_u64().is_none_or(|t| {
-                    config::now().saturating_sub(t)
-                        > if self.services.weather[&city]["err"].is_null() {
-                            1800000
-                        } else {
-                            300000
-                        }
-                })
-            {
-                self.weather_request(&city, &source, None);
-            }
-        }
+        self.refresh_visibility();
+        if active && !self.smoke && self.pause_reasons==0 { self.schedule_weather(); }
     }
     pub fn weather_request(&mut self, city: &str, src: &str, request: Option<(&str, u64, u64)>) {
         if city.len() > 200 || city.is_empty() {
@@ -651,11 +678,28 @@ impl App {
         let name = request.map(|r| r.0.to_owned()).or_else(|| {
             ["cc", "desk", "island", "bar", "deskTop"]
                 .iter()
-                .find(|r| self.panes.contains_key(**r))
+                .find(|r| self.panes.get(**r).is_some_and(|p|p.web.is_some() && p.ready))
                 .map(|r| r.to_string())
         });
+        // A native-only desktop never creates a WebView just to parse weather.
+        if name.is_none() && !self.smoke && self.services.net_jobs<10 &&
+            self.panes.values().any(|p|p.island.is_some()||p.bar.is_some()){
+            self.next+=1;
+            let token=self.next;
+            let bus=self.bus.clone();
+            let (q,source)=(city.to_owned(),src.to_owned());
+            if std::thread::Builder::new().name("native-weather".into()).spawn(move||{
+                let result=native_weather::load(&source,&q);
+                bus.send(Event::Service("native-weather".into(),json!([token,q,source,result])));
+            }).is_ok(){
+                self.services.net_jobs+=1;
+                self.services.pending.insert(city.into(),WeatherRequest{role:"native-weather".into(),serial:0,token,
+                    listeners:listener.into_iter().collect(),started:Instant::now()});
+                return
+            }
+        }
         if let Some(role) = name {
-            let p = &self.panes[&role];
+            let Some(p) = self.panes.get(&role) else { return };
             self.next += 1;
             let token = self.next;
             self.services.pending.insert(
@@ -668,7 +712,9 @@ impl App {
                     started: Instant::now(),
                 },
             );
-            p.post("weather", vec![json!(src), json!(city), json!(token)]);
+            if role!="weather-worker" {
+                p.post("weather", vec![json!(src), json!(city), json!(token)]);
+            }
         }
     }
     pub fn expire_weather(&mut self, all: bool) {
@@ -676,20 +722,35 @@ impl App {
         self.services.pending.retain(|_, job| {
             let keep = !all
                 && job.started.elapsed() < Duration::from_secs(45)
-                && self
-                    .panes
-                    .get(&job.role)
-                    .is_some_and(|p| p.serial == job.serial);
+                && (job.role=="native-weather"||self.panes.get(&job.role).is_some_and(|p| p.serial==job.serial));
             if !keep {
                 listeners.append(&mut job.listeners)
             }
             keep
         });
+        if !self.services.pending.values().any(|job|job.role=="weather-worker") {
+            self.panes.remove("weather-worker");
+        }
         for (r, s, id) in listeners {
             self.reply(&r, s, id, Value::Null);
         }
     }
     pub fn service_event(&mut self, ch: &str, v: Value) {
+        if ch=="native-weather"{
+            self.services.net_jobs=self.services.net_jobs.saturating_sub(1);
+            let city=string(&v[1]);
+            if self.services.pending.get(city).is_some_and(|job|job.role=="native-weather"&&v[0]==job.token){
+                let job=self.services.pending.remove(city).unwrap();
+                let data=if self.state["settings"]["wxSrc"]==v[2]&&v[3]["q"]==city{v[3].clone()}else{Value::Null};
+                if !data.is_null(){
+                    self.services.weather[city]=data.clone();
+                    self.broadcast("weather",&data);
+                }
+                for (r,s,id) in job.listeners{self.reply(&r,s,id,data.clone());}
+            }
+            return
+        }
+        if ch=="extensions" { self.extension_event(v);return; }
         if ch.starts_with("mail:") {
             self.mail_event(ch, &v);
             return;

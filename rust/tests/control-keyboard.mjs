@@ -23,6 +23,8 @@ await runBoth({name:'控制中心键盘、焦点和主题',prepare({cfg}){
   assert.equal(await cc.evaluate('page'),'home');
   await cc.evaluate('document.querySelector(\'[data-sw="on.dlyric"]\').focus();true');
   await key('Tab','Tab',9);
+  assert.ok(await cc.evaluate("document.activeElement.matches('[data-goto=music][data-target-tab=bar]')"));
+  await key('Tab','Tab',9);
   assert.equal(await cc.evaluate('document.activeElement.dataset.sw'),'on.tlyric');
   const themes=await cc.evaluate(`(()=>{
     const original=S.preset,checks=[];
@@ -44,7 +46,7 @@ await runBoth({name:'控制中心键盘、焦点和主题',prepare({cfg}){
     await until(async()=>(await read()).on.tlyric===checked,'键盘切换未保存 '+checked);
     assert.equal(await cc.evaluate("document.activeElement.getAttribute('aria-checked')"),String(checked));
   }
-  await cc.evaluate("go('widgets:'+S.widgets.find(w=>w.type==='clock').id);document.querySelector('[data-ck]').focus();true");
+  await cc.evaluate("go('widgets:'+S.widgets.find(w=>w.type==='clock').id,'content');document.querySelector('[data-ck]').focus();true");
   const old=(await read()).clock.sec;
   await space();
   await until(async()=>(await read()).clock.sec===!old,'未按空格切换秒数');
@@ -52,7 +54,7 @@ await runBoth({name:'控制中心键盘、焦点和主题',prepare({cfg}){
   await enter();
   await until(async()=>(await read()).clock.sec===old,'未按回车还原秒数');
   const composing=await cc.evaluate(`(()=>{
-    go('widgets:'+S.widgets.find(w=>w.type==='folder').id);
+    go('widgets:'+S.widgets.find(w=>w.type==='folder').id,'content');
     const el=document.querySelector('[data-txt="w.title"]');el.focus();el.select();
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
     return document.activeElement===el;
@@ -61,6 +63,6 @@ await runBoth({name:'控制中心键盘、焦点和主题',prepare({cfg}){
   await cc.send('Input.insertText',{text:'中文键盘验证'});
   await enter();
   await until(async()=>(await read()).widgets.find(w=>w.type==='folder').title==='中文键盘验证','文件夹中文名称未保存');
-  assert.ok(await cc.evaluate("go('settings');!!document.querySelector('button[data-b=backup]')"));
+  assert.ok(await cc.evaluate("go('settings','backup');!!document.querySelector('button[data-b=backup]')?.offsetWidth"));
   return {themes:themes.length,tab:true,space:true,enter:true,focusRestored:true,composition:true,backupButton:true};
 }});

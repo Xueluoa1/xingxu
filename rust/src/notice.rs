@@ -94,6 +94,11 @@ impl Queue {
             "timer"=>config["timerAlerts"]==true,"osd"=>config["osdAlerts"]==true,
             "otp"=>config["otpAlerts"]==true && v.get("mailboxId").is_none_or(|id|
                 crate::config::list(&config["mailboxes"]).iter().any(|m| &m["id"]==id && m["enabled"]!=false)),
+            "notify"=>config["notifyAlerts"]==true,
+            "privacy"=>config["privacyAlerts"]==true,
+            "bilibili"=>config["bilibiliAlerts"]==true,
+            "ai_quota"=>config["aiQuotaAlerts"]==true,
+            "translate"=>config["translateAlerts"]==true,
             _=>config["alerts"]==true,
         } && !(full && quiet(string(&v["kind"])));
         self.pending.retain(|(v, _)| enabled(v));
@@ -111,6 +116,10 @@ impl Queue {
             self.push(card, v, ms, now, full);
         }
         true
+    }
+    pub fn discard_kind(&mut self,card:&mut Value,k:&str){
+        self.pending.retain(|(v,_)|v["kind"]!=k);
+        if card["kind"]==k{self.remaining=None;*card=Value::Null;}
     }
     pub fn clear(&mut self, card: &mut Value) {
         self.panel = false;

@@ -15,6 +15,7 @@ public static class ShadowProbe {
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int state);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
   [DllImport("dwmapi.dll")] static extern int DwmFlush();
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int kind,out int value,int len);
   public static string Run(uint pid) {
     SetThreadDpiAwarenessContext((IntPtr)(-4));
     var h=IntPtr.Zero;
@@ -25,6 +26,17 @@ public static class ShadowProbe {
       GetWindowThreadProcessId(h,out owner);
     } while (owner!=pid);
     Rect r;if(!GetWindowRect(h,out r))throw new Exception("无法读取窗口边界");
+    if(Screen.AllScreens.Length>1){
+      foreach(var screen in Screen.AllScreens){
+        if(screen.Primary)continue;
+        var work=screen.WorkingArea;
+        if(work.Width<r.right-r.left+288 || work.Height<r.bottom-r.top+288)continue;
+        SetWindowPos(h,IntPtr.Zero,work.Left+(work.Width-r.right+r.left)/2,work.Top+(work.Height-r.bottom+r.top)/2,0,0,0x15);
+        Thread.Sleep(250);DwmFlush();
+        if(!GetWindowRect(h,out r))throw new Exception("无法读取副屏窗口边界");
+        break;
+      }
+    }
     var result=new System.Collections.Generic.List<string>();
     using(var bg=new Form()){
       bg.FormBorderStyle=FormBorderStyle.None;bg.ShowInTaskbar=false;bg.StartPosition=FormStartPosition.Manual;
@@ -41,8 +53,17 @@ public static class ShadowProbe {
           int baseline=sample.GetPixel(0,2).R;
           if(Math.Abs(sample.GetPixel(0,128).R-baseline)>2 || Math.Abs(baseline-shade)>20)
             throw new Exception(String.Format("测试底色被遮挡 {0}/{1}/{2}",shade,baseline,sample.GetPixel(0,128).R));
-          SetWindowPos(h,(IntPtr)(-1),0,0,0,0,0x43);
+          ShowWindow(h,9);
+          if(!SetWindowPos(h,(IntPtr)(-1),0,0,0,0,0x53))throw new Exception("无法显示待测窗口");
+          SetWindowPos(h,IntPtr.Zero,0,0,0,0,0x43);
           Thread.Sleep(350);DwmFlush();
+          int cloak;DwmGetWindowAttribute(h,14,out cloak,4);
+          if(cloak!=0)throw new Exception("DWM cloaked = "+cloak);
+          using(var g=Graphics.FromImage(sample)){
+            g.CopyFromScreen((r.left+r.right)/2,r.bottom-50,0,0,sample.Size);
+          }
+          if(sample.GetPixel(0,20).R==baseline && sample.GetPixel(0,40).R==baseline)
+            throw new Exception("foreground pixels match background");
           using(var g=Graphics.FromImage(sample)){g.CopyFromScreen((r.left+r.right)/2,r.bottom,0,0,sample.Size);}
           int near=sample.GetPixel(0,2).R, mid=sample.GetPixel(0,8).R, tail=sample.GetPixel(0,60).R, far=sample.GetPixel(0,128).R;
           if(Math.Abs(far-baseline)>3 || near>=far-2 || mid<=near || mid>tail || tail>far)

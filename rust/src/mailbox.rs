@@ -299,15 +299,15 @@ impl Mail {
                 };
                 while !stop.stopped() {
                     status("connecting", "正在连接…");
-                    let mut secret = match vault::read(&dir, &id, &ep) {
+                    let secret = match vault::read(&dir, &id, &ep) {
                         Ok(s) => s,
                         Err(e) => {
                             status("error", e);
                             break;
                         }
                     };
-                    let opened = imap::connect(&ep, &secret, &stop);
-                    unsafe { vault::wipe(secret.as_bytes_mut()) }
+                    let opened = imap::connect(&ep, &secret.0, &stop);
+                    drop(secret);
                     let result = opened.and_then(|mut session| {
                         if after.is_none()
                             || validity != session.validity
@@ -369,7 +369,7 @@ impl Mail {
             return Err("邮箱连接测试进行中，请稍后再试");
         }
         let bind = cmd == "mail-bind";
-        let (ep, mut secret, key) = if bind {
+        let (ep, secret, key) = if bind {
             let ep = Endpoint::parse(arg)?;
             if list(accounts).len() >= 8 && !list(accounts).iter().any(|a| a["email"] == ep.email) {
                 return Err("最多支持绑定 8 个邮箱账号");
@@ -379,7 +379,7 @@ impl Mail {
                 return Err("请输入有效的邮箱客户端授权码");
             }
             let guid = windows::core::GUID::new().map_err(|_| "无法生成邮箱绑定标识")?;
-            (ep, secret.to_owned(), format!("mb_{:032x}", guid.to_u128()))
+            (ep, crate::vault::Secret(secret.to_owned()), format!("mb_{:032x}", guid.to_u128()))
         } else {
             let key = string(arg);
             let account = list(accounts)
@@ -391,7 +391,7 @@ impl Mail {
             (ep, secret, key.to_owned())
         };
         let sealed = if bind {
-            Some(vault::protect(&key, &ep, &secret)?)
+            Some(vault::protect(&key, &ep, &secret.0)?)
         } else {
             None
         };
@@ -410,8 +410,8 @@ impl Mail {
         );
         let bus = bus.clone();
         std::thread::spawn(move || {
-            let result = imap::connect(&ep, &secret, &stop).map(|_| ());
-            unsafe { vault::wipe(secret.as_bytes_mut()) }
+            let result = imap::connect(&ep, &secret.0, &stop).map(|_| ());
+            drop(secret);
             bus.send(Event::Service(
                 "mail:verified".into(),
                 json!([token, result.err()]),

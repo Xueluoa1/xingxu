@@ -3,7 +3,7 @@ const cardLabels={music:'正在播放',hardware:'硬件实况',weather:'当地�
 const historyCPU=[];
 let deckPage='',shelfReturn='music',externalOrigin=null,deltaWheel=0,lastWheel=0,dotsTimeout;
 function isDeck(){return S.island.style!=='workbench';}
-function semanticPage(mode){return ['fps','system','battery','devices'].includes(mode)?'hardware':mode;}
+function semanticPage(mode){return mode?.startsWith('quota')||['fps','system','battery','devices'].includes(mode)?'hardware':mode;}
 function panelPage(page){return page==='hardware'?'devices':page;}
 function showDeckPage(page){setOpen(true,panelPage(page));}
 function deckRatio(page,p){

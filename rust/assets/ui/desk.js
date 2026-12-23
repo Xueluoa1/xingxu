@@ -77,7 +77,7 @@ function renderWidgets(previous){
     mountWidget(w,el);styleWidget(w,el);
   }
   for(const el of existing.values())el.remove();
-  updateDynamic();onLine(true);reportHit();
+  ExtDesk.sync();updateDynamic();onLine(true);reportHit();
 }
 function cropBox(w,W,H){const s=w.s,iw=s.iw,ih=s.ih,c=s.crop||{cx:.5,cy:.5,z:1};const sc=Math.max(W/iw,H/ih)*c.z,bw=iw*sc,bh=ih*sc;
   return{bw,bh,x:clamp(W/2-c.cx*bw,W-bw,0),y:clamp(H/2-c.cy*bh,H-bh,0)}}
@@ -169,10 +169,11 @@ function calHTML(w){const now=new Date(),month=calendarMonths.get(w.id)||0,shown
 function mountWidget(w,e){
   const t=WTYPES[w.type];let h='';
   const head=`<div class="ttl"><i class="i">${t.ic}</i>${t.n}</div>`;
-  switch(w.type){
+  if(ExtDesk.has(w.type))h=ExtDesk.card(w.type,head,w);
+  else switch(w.type){
     case 'clock':h=`<div class="in" style="justify-content:center"><div class="big hl" data-k="time"></div><div class="sub" data-k="date" style="margin-top:6px"></div></div>`;break;
     case 'weather':h=`<div class="in">${head}<div class="row"><span style="font-size:2.6em" data-k="wxe">⛅</span><div><div class="big hl" style="font-size:2.4em" data-k="wxt">--°</div></div><div class="sp"></div><div style="text-align:right" class="sub" data-k="wxd">正在获取天气…</div></div>
-      <div class="wx-days" data-k="wxdays"></div></div>`;break;
+      <div class="wx-views" data-k="wxviews"><button data-a="wx-source" hidden>Open-Meteo ↗</button><button data-a="wx-week">一周</button><button data-a="wx-hourly">逐时</button><button data-a="wx-details">详情</button></div><div class="wx-days" data-a="wx-detail-toggle" data-k="wxdays"></div></div>`;break;
     case 'sys':h=`<div class="in">${head}${[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['net','网络']].filter(([k])=>S.sysItems[k]).map(([k,n])=>`<div class="sysrow" ${k==='net'?'data-a="net"':''}><span>${n}</span><div class="bar"><i data-k="${k}b"></i></div><span data-k="${k}" style="text-align:right"></span></div>`).join('')}</div>`;break;
     case 'music':h=`<div class="in" style="justify-content:center"><div class="row" style="gap:16px"><div class="vinyl" data-k="vinyl"><div class="disc"><div class="lbl" data-k="vlbl"></div></div><div class="arm"></div></div>
       <div style="flex:1;min-width:0"><div data-k="title" class="hl" style="font-weight:600;font-size:1.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div class="sub" data-k="artist" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>

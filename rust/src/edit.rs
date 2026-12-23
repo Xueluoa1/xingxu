@@ -134,7 +134,9 @@ pub fn settled(s: &mut Value, chosen: &[String], accepted: Option<&[String]>, dr
     }
 }
 pub fn add(s: &mut Value, items: &[Value]) -> Value {
-    let shelf = s["island"]["shelf"].as_array_mut().unwrap();
+    let Some(shelf) = s.get_mut("island").and_then(|i| i.get_mut("shelf")).and_then(Value::as_array_mut) else {
+        return json!({"count":0,"duplicates":0,"invalid":items.len(),"full":false});
+    };
     let (mut count, mut duplicates, mut invalid, mut full) = (0, 0, 0, false);
     for v in items.iter().take(256) {
         let Some(p) = crate::config::local(string(v)).filter(|p| p.exists()) else {

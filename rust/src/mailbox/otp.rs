@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 macro_rules! pattern {
     ($name:ident, $pat:literal) => {
-        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pat).unwrap());
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pat).expect("invalid static mail pattern"));
     };
 }
 pattern!(
@@ -100,7 +100,7 @@ fn extract(subject: &str, body: &str) -> Option<String> {
                 let Some(code) = candidate(&chunk, m) else {
                     continue;
                 };
-                let d = keys
+                let Some(d) = keys
                     .iter()
                     .map(|k| {
                         if k.end() < m.start() {
@@ -111,8 +111,7 @@ fn extract(subject: &str, body: &str) -> Option<String> {
                             0
                         }
                     })
-                    .min()
-                    .unwrap();
+                    .min() else { continue };
                 let score = d as isize
                     - if code.len() == 6 && code.bytes().all(|c| c.is_ascii_digit()) {
                         2
@@ -171,14 +170,14 @@ fn header(mail: &ParsedMail<'_>, name: &str) -> String {
     let mut end = 0;
     let mut words = WORD.captures_iter(raw).peekable();
     while let Some(first) = words.next() {
-        let word = first.get(0).unwrap();
+        let Some(word) = first.get(0) else { return value };
         decoded.push_str(&raw[end..word.start()]);
         let Ok(mut bytes) = STANDARD.decode(&first[2]) else {
             return value;
         };
         end = word.end();
         while let Some(next) = words.peek() {
-            let word = next.get(0).unwrap();
+            let Some(word) = next.get(0) else { return value };
             if !next[1].eq_ignore_ascii_case(&first[1]) || !raw[end..word.start()].trim().is_empty()
             {
                 break;

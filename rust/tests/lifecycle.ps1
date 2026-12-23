@@ -1,4 +1,5 @@
-param([string]$Program=(Join-Path $PSScriptRoot '..\dist\星叙.exe'))
+param([string]$Program=(Join-Path $PSScriptRoot '..\dist\星叙.exe'),
+      [ValidateRange(6,50)][int]$ControlCycles=6)
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path $Program).Path
 $profile=(New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('xingxu-tray-'+[guid]::NewGuid().ToString('N')))).FullName
@@ -7,27 +8,28 @@ foreach($key in 'island','widgets','tb','tbw'){$cfg.on.$key=$false}
 $cfg.settings.city='';$cfg.settings.fpsRecord=$false
 $cfg.island.music=$false;$cfg.island.clipboardEnabled=$false;$cfg.island.fullscreen='show'
 [IO.File]::WriteAllText((Join-Path $profile 'config.json'),($cfg | ConvertTo-Json -Depth 24))
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class XingXuWindowTest {
- [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr prev,string cls,string title);
- [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
- [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
- [DllImport("user32")] public static extern bool PostMessage(IntPtr h,uint msg,UIntPtr w,IntPtr l);
- public static IntPtr Get(uint pid,string title){if(String.IsNullOrEmpty(title))title=null;var h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"XingXu.Rust.Window",title))!=IntPtr.Zero){uint p;GetWindowThreadProcessId(h,out p);if(p==pid)return h;}return IntPtr.Zero;}
-}
-'@
+. (Join-Path $PSScriptRoot 'test-window.ps1')
 $quoted='--profile "'+$profile+'"'
 $app=Start-Process -FilePath $exe -ArgumentList ('--hidden '+$quoted) -WindowStyle Hidden -PassThru
 $title='星叙 · 控制中心'
 try {
     for($i=0;$i -lt 100 -and [XingXuWindowTest]::Get($app.Id,$null) -eq [IntPtr]::Zero;$i++){Start-Sleep -Milliseconds 80}
     if($app.HasExited -or [XingXuWindowTest]::Get($app.Id,$null) -eq [IntPtr]::Zero -or [XingXuWindowTest]::Get($app.Id,$title) -ne [IntPtr]::Zero){throw '托盘启动失败'}
+    function Wait-WebViewsClosed {
+        $filter="Name='msedgewebview2.exe' AND CommandLine LIKE '%"+[IO.Path]::GetFileName($profile)+"%'"
+        $deadline=[DateTime]::UtcNow.AddSeconds(20)
+        do{
+            $webviews=@(Get-CimInstance -ClassName Win32_Process -Filter $filter)
+            if(!$webviews.Count){break}
+            Start-Sleep -Milliseconds 300
+        }while([DateTime]::UtcNow -lt $deadline)
+        if($webviews.Count){throw "回到托盘后仍有 $($webviews.Count) 个使用测试配置的 WebView2 进程"}
+        return $webviews.Count
+    }
     $passes=0
+    $released=@()
     $controller=[XingXuWindowTest]::Get($app.Id,$null)
-    for($cycle=0;$cycle -lt 2;$cycle++){
+    for($cycle=0;$cycle -lt $ControlCycles;$cycle++){
         $second=Start-Process -FilePath $exe -ArgumentList $quoted -WindowStyle Hidden -PassThru
         if(!$second.WaitForExit(6000) -or $second.ExitCode -ne 0){throw '单实例转交失败'}
         $h=[IntPtr]::Zero
@@ -36,6 +38,11 @@ try {
         [void][XingXuWindowTest]::PostMessage($h,0x10,[UIntPtr]::Zero,[IntPtr]::Zero)
         for($i=0;$i -lt 60 -and [XingXuWindowTest]::Get($app.Id,$title) -ne [IntPtr]::Zero;$i++){Start-Sleep -Milliseconds 80}
         if([XingXuWindowTest]::Get($app.Id,$title) -ne [IntPtr]::Zero){throw '窗口未销毁'}
+        $left=Wait-WebViewsClosed
+        $app.Refresh()
+        $released+=@{cycle=($cycle+1);webViews=$left;privateMiB=($app.PrivateMemorySize64/1MB);handles=$app.HandleCount
+            gdi=[XingXuWindowTest]::GetGuiResources($app.Handle,0);user=[XingXuWindowTest]::GetGuiResources($app.Handle,1)}
+        if($ControlCycles -gt 6){Write-Verbose ($released[-1]|ConvertTo-Json -Compress) -Verbose}
         $passes++
     }
     $islandTitle='星叙 · 灵动岛'
@@ -63,17 +70,10 @@ try {
         [void][XingXuWindowTest]::PostMessage($controller,0x312,[UIntPtr]2,[IntPtr]::Zero)
         [void](Wait-Island $false)
     }
-    $filter="Name='msedgewebview2.exe' AND CommandLine LIKE '%"+[IO.Path]::GetFileName($profile)+"%'"
-    $deadline=[DateTime]::UtcNow.AddSeconds(20)
-    do{
-        $webviews=@(Get-CimInstance -ClassName Win32_Process -Filter $filter)
-        if(!$webviews.Count){break}
-        Start-Sleep -Milliseconds 300
-    }while([DateTime]::UtcNow -lt $deadline)
-    if($webviews.Count){throw "回到托盘后仍有 $($webviews.Count) 个使用测试配置的 WebView2 进程"}
+    $left=Wait-WebViewsClosed
 } finally {
     $quit=Start-Process -FilePath $exe -ArgumentList ('--quit '+$quoted) -WindowStyle Hidden -PassThru
     if(!$quit.WaitForExit(12000) -or !$app.WaitForExit(12000)){throw '退出失败'}
 }
 if($app.ExitCode -ne 0){throw "程序异常退出 $($app.ExitCode)"}
-[pscustomobject]@{hiddenStart=$true;openCloseCycles=$passes;islandCycles=10;simulatedLockSuspendResumeUnlock=$true;webViewsAfterCycles=$webviews.Count;singleInstance=$true;cleanExit=$true} | ConvertTo-Json -Compress
+[pscustomobject]@{hiddenStart=$true;openCloseCycles=$passes;islandCycles=10;simulatedLockSuspendResumeUnlock=$true;webViewsAfterCycles=$left;afterClose=$released;singleInstance=$true;cleanExit=$true} | ConvertTo-Json -Depth 4 -Compress

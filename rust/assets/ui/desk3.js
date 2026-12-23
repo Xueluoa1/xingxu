@@ -183,6 +183,13 @@ L.addEventListener('click',ev=>{
   const owner=findW(a.closest('.wg').dataset.id);
   if(act.startsWith('cal')){const month=calendarMonths.get(owner.id)||0;calendarMonths.set(owner.id,act==='calNow'?0:month+(act==='calNext'?1:-1));remount(owner);return;}
   if(act==='clearDone'){removeWithUndo('completed',{},'已清理完成的待办');return;}
+  if(act==='wx-source'){X.openUrl('https://open-meteo.com/');return;}
+  if(['wx-week','wx-hourly','wx-details','wx-detail-toggle'].includes(act)){
+    const opts=owner.s;
+    if(opts.weatherView!=='details')opts.weatherPrevious=opts.weatherView==='hourly'?'hourly':'week';
+    opts.weatherView=act==='wx-detail-toggle'?(opts.weatherView==='details'?opts.weatherPrevious||'week':'details'):act.slice(3);
+    updateWeather();save();return;
+  }
   if(act==='retryWeather'){X.weatherRefresh(cityOf(owner));return;}
   if(act==='net'){toast(WTYPES.sys.ic,esc(a.title));return;}
   if(act==='photoUp'){pickImage(findW(a.closest('.wg').dataset.id),'cover');return}

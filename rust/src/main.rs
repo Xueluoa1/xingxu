@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod assets;
 mod asset_cache;
+mod bar_native;
 mod bitmap;
 mod clipboard;
 mod commands;
@@ -10,6 +11,8 @@ mod drag;
 mod edit;
 mod fps;
 mod host;
+mod identity;
+mod island_native;
 mod mailbox;
 mod media;
 mod native;
@@ -18,13 +21,20 @@ mod shell;
 mod sticker;
 mod system;
 mod taskbar;
+mod vault;
+mod widgets;
 use std::{env, fs, path::PathBuf};
 fn main() {
     let mut args = env::args_os().skip(1);
+    if args.len()==1 && env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--claude-statusline")) {
+        widgets::claude_statusline();
+        return;
+    }
     let mut profile = None;
     let mut uninstall = false;
     let mut restore_login = false;
     let mut media_worker = false;
+    let mut activated = false;
     let (mut hidden, mut smoke, mut restore, mut quit) = (false, false, false, false);
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -37,6 +47,7 @@ fn main() {
             }
             Some("--quit") => quit = true,
             Some("--hidden") => hidden = true,
+            Some("--identity-activated") => activated = true,
             Some("--smoke-test") => smoke = true,
             Some("--restore-taskbar") => restore = true,
             Some("--media-worker") => media_worker = true,
@@ -117,6 +128,9 @@ fn main() {
             native::warn(&e.to_string());
             std::process::exit(1)
         }
+        return;
+    }
+    if !isolated && !activated && identity::activate_registered_copy(hidden) {
         return;
     }
     let result = host::run(p.clone(), hidden, smoke, isolated).and_then(|action| {

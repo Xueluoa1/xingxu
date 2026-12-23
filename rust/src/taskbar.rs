@@ -15,13 +15,10 @@ use windows_sys::Win32::{
     System::{Diagnostics::ToolHelp::*, Threading::*},
     UI::WindowsAndMessaging::*,
 };
-pub fn binary(folder: &str, name: &str) -> PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(folder)
-        .join(name)
+pub fn binary(folder: &str, name: &str) -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().ok_or_else(|| config::invalid("无法定位星叙安装目录"))?;
+    Ok(dir.join(folder).join(name))
 }
 pub fn process_path(pid: u32) -> Option<PathBuf> {
     unsafe {
@@ -155,9 +152,10 @@ fn appearance(s: &Value, normal: bool) -> Value {
         (2.55 * s["op"].as_f64().unwrap_or(60.).clamp(0., 100.)).round() as u8
     };
     let off = json!({"enabled":false});
-    json!({"desktop_appearance":{"accent":mode,"color":format!("#{rgb}{alpha:02X}"),"show_peek":true,"show_line":false},"visible_window_appearance":off,"maximized_window_appearance":if normal{json!({"enabled":true,"accent":"normal","show_peek":true,"show_line":true,"rules":{"window_class":{},"window_title":{},"process_name":{}}})}else{off.clone()},"start_opened_appearance":off,"search_opened_appearance":off,"task_view_opened_appearance":off,"battery_saver_appearance":off,"hide_tray":true,"disable_saving":true,"verbosity":"warn"})
+    json!({"desktop_appearance":{"accent":mode,"color":if mode=="clear" {"#00000000".to_owned()} else {format!("#{rgb}{alpha:02X}")},"show_peek":true,"show_line":false},"visible_window_appearance":off,"maximized_window_appearance":if normal{json!({"enabled":true,"accent":"normal","show_peek":true,"show_line":true,"rules":{"window_class":{},"window_title":{},"process_name":{}}})}else{off.clone()},"start_opened_appearance":off,"search_opened_appearance":off,"task_view_opened_appearance":off,"battery_saver_appearance":off,"hide_tray":true,"disable_saving":true,"verbosity":"warn"})
 }
 pub struct Taskbar {
+    #[cfg(test)] fixture:Option<PathBuf>,
     journal: PathBuf,
     colors: PathBuf,
     last: Value,
@@ -187,6 +185,7 @@ fn post_helper(pid: u32, class: &str, message: u32) -> bool {
 impl Taskbar {
     pub fn new(dir: &Path) -> Self {
         Self {
+            #[cfg(test)] fixture:None,
             journal: dir.join("rust-taskbar-backup.json"),
             colors: dir.join("rust-taskbar-colors.json"),
             last: Value::Null,
@@ -239,7 +238,7 @@ impl Taskbar {
         let owned = j["owned"].as_u64().unwrap_or(0) as u32;
         if owned != 0
             && process_path(owned).is_some_and(|p| p == exe)
-            && exe == binary("ttb", "TranslucentTB.exe")
+            && binary("ttb", "TranslucentTB.exe").is_ok_and(|bundled| exe == bundled)
         {
             unsafe extern "system" fn close(hwnd: HWND, p: LPARAM) -> BOOL {
                 unsafe {
@@ -320,14 +319,14 @@ impl Taskbar {
         self.last = signature;
         let previous_child = self.child.as_ref().map(Child::id);
         self.error = match self.apply(cfg) {
-            Ok(()) => {
+            Ok(existing) => {
                 if heal {
                     if let Some(child) = &self.child {
                         if previous_child == Some(child.id()) {
                             post_helper(child.id(), "TrayWindow", WM_CLOSE);
                             self.closing_until = Some(now + Duration::from_millis(4500));
                         }
-                    } else if let Some((pid, _)) = running() {
+                    } else if let Some(pid) = existing {
                         let refresh = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) };
                         post_helper(pid, "TTB_WorkerWindow", refresh);
                     }
@@ -343,23 +342,27 @@ impl Taskbar {
             }
         };
     }
-    fn apply(&mut self, cfg: Value) -> io::Result<()> {
+    fn apply(&mut self, cfg: Value) -> io::Result<Option<u32>> {
         if let Some(child) = &mut self.child {
             if child.try_wait()?.is_some() {
                 self.child = None;
             }
         }
+        #[cfg(test)]
+        let run=self.fixture.clone().map(|f|(std::process::id(),f)).or_else(running);
+        #[cfg(not(test))]
         let run = running();
-        let exe = run
-            .as_ref()
-            .map(|(_, p)| p.clone())
-            .unwrap_or_else(|| binary("ttb", "TranslucentTB.exe"));
+        let exe = match &run {
+            Some((_, p)) => p.clone(),
+            None => binary("ttb", "TranslucentTB.exe")?,
+        };
+        let dir = exe.parent().ok_or_else(|| config::invalid("无法定位 TranslucentTB 目录"))?;
         if !exe.is_file() {
             return Err(config::invalid("未找到 TranslucentTB"));
         }
         if run.is_none() {
             prepare_portable(
-                exe.parent().unwrap(),
+                dir,
                 &std::env::temp_dir().join("TranslucentTB"),
             )?;
         }
@@ -387,7 +390,7 @@ impl Taskbar {
         config::atomic(&path, &serde_json::to_vec_pretty(&cfg)?)?;
         if run.is_none() && self.child.is_none() {
             let c = Command::new(&exe)
-                .current_dir(exe.parent().unwrap())
+                .current_dir(dir)
                 .creation_flags(0x08000000)
                 .stdin(Stdio::null())
                 .spawn()?;
@@ -395,13 +398,19 @@ impl Taskbar {
             self.child = Some(c);
             config::atomic(&self.journal, &serde_json::to_vec(&j)?)?;
         }
-        Ok(())
+        Ok(run.map(|(pid,_)|pid))
+    }
+    pub fn force_reapply(&mut self, state:&Value) {
+        if state["on"]["tb"] == true {
+            self.invalidate();
+            self.sync(state);
+        }
     }
     pub fn invalidate(&mut self) {
         self.reapply_at = Some(Instant::now());
     }
     pub fn schedule_reapply(&mut self, now: Instant) {
-        self.reapply_at = Some(now + Duration::from_secs(5));
+        self.reapply_at = Some(now + Duration::from_millis(600));
     }
 }
 impl Drop for Taskbar {
@@ -466,13 +475,45 @@ pub fn autostart(enabled: bool) -> io::Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn recovery_writes_through_cache_after_resume_and_tray_command(){
+        let dir=std::env::temp_dir().join(format!("xx-refresh-{}-{}",std::process::id(),config::now()));
+        fs::create_dir(&dir).unwrap();
+        let exe=dir.join("TranslucentTB.exe");
+        fs::write(&exe,[]).unwrap();
+        let path=cfg_of(&exe);
+        let mut t=Taskbar::new(&dir);
+        t.fixture=Some(exe);
+        let s=json!({"on":{"tb":true},"tb":{"fill":"clear","c1":"#f3ece0"}});
+        t.sync(&s);
+        assert!(t.error.is_none());
+        for tray in [false,true]{
+            fs::write(&path,b"stale").unwrap();
+            t.sync(&s);
+            assert_eq!(fs::read(&path).unwrap(),b"stale");
+            if tray {t.force_reapply(&s)}else{
+                t.schedule_reapply(Instant::now()-Duration::from_millis(601));
+                t.sync(&s);
+            }
+            let cfg:Value=serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(cfg["desktop_appearance"]["color"],"#00000000");
+        }
+        t.restore().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn clear_discards_light_rgb_and_opacity() {
+        for (fill,color) in [("clear","#00000000"),("blur","#f3ece066"),("opaque","#f3ece0FF")] {
+            assert_eq!(appearance(&json!({"fill":fill,"c1":"#f3ece0","op":40}),true)["desktop_appearance"]["color"],color);
+        }
+    }
+    #[test]
     fn display_recovery_coalesces_and_only_signals_the_selected_helper() {
         let dir = std::env::temp_dir().join(format!("xingxu-recovery-fixture-{}", config::now()));
         let mut taskbar = Taskbar::new(&dir);
         let now = Instant::now();
         taskbar.schedule_reapply(now);
         taskbar.schedule_reapply(now + Duration::from_secs(2));
-        assert_eq!(taskbar.reapply_at, Some(now + Duration::from_secs(7)));
+        assert_eq!(taskbar.reapply_at, Some(now + Duration::from_millis(2600)));
         taskbar.sync(&json!({"on":{"tb":false}}));
         assert!(taskbar.reapply_at.is_none());
         unsafe {

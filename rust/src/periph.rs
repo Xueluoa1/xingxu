@@ -471,10 +471,9 @@ impl Monitor {
         }
     }
     fn save_cycle(&self) {
-        let _ = config::atomic(
-            &self.cycle,
-            &serde_json::to_vec(&self.low.iter().take(256).collect::<Vec<_>>()).unwrap(),
-        );
+        if let Ok(bytes) = serde_json::to_vec(&self.low.iter().take(256).collect::<Vec<_>>()) {
+            let _ = config::atomic(&self.cycle, &bytes);
+        }
     }
     pub fn acknowledged(&mut self, id: &str) {
         if self.low.insert(id.to_owned()) {
@@ -561,7 +560,7 @@ impl Monitor {
         let allowed = !exists || safe(&dir, true);
         let old_online = self.state["online"] == true;
         let mut state = self.state.clone();
-        state.as_object_mut().unwrap().remove("error");
+        if let Some(obj) = state.as_object_mut() { obj.remove("error"); }
         let mut recorded = None;
         let data = (|| -> Result<Option<(Value, Value)>, ()> {
             if !allowed {
@@ -595,7 +594,7 @@ impl Monitor {
                     if source["scanned_at"] == raw["scanned_at"] {
                         for d in parsed["devices"]
                             .as_array_mut()
-                            .unwrap()
+                            .ok_or(())?
                             .iter_mut()
                             .filter(|d| d["stale"] == true && d["presence"] == "")
                         {

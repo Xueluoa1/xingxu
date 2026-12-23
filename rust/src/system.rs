@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
-use std::collections::HashMap;
+mod network;
+pub use network::Network;
 pub fn device_message(action: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowW, PostMessageW, RegisterWindowMessageW,
@@ -20,23 +21,6 @@ pub fn device_message(action: &str) -> bool {
         };
         let msg = RegisterWindowMessageW(crate::native::wide(name).as_ptr());
         msg != 0 && PostMessageW(hwnd, msg, 0, 0) != 0
-    }
-}
-use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2};
-pub fn network() -> HashMap<u32, (u64, u64)> {
-    unsafe {
-        let mut table = std::ptr::null_mut();
-        let mut rows = HashMap::new();
-        if GetIfTable2(&mut table) == 0 && !table.is_null() {
-            let count = (*table).NumEntries as usize;
-            for entry in std::slice::from_raw_parts((*table).Table.as_ptr(), count) {
-                if entry.OperStatus == 1 && entry.Type != 24 {
-                    rows.insert(entry.InterfaceIndex, (entry.InOctets, entry.OutOctets));
-                }
-            }
-            FreeMibTable(table.cast());
-        }
-        rows
     }
 }
 pub fn volume(command: &str, step: i64) -> windows::core::Result<Value> {

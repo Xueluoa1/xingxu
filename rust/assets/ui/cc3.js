@@ -7,7 +7,7 @@ function applyKey(k,v){
   if(k==='on.island'||k.startsWith('island.')){
     setP(k,v);return X.islandConfig(k==='on.island'?'enabled':k.slice(7),v);
   }
-  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose','fpsMode','fpsDisp'].includes(f))w[f]=v;else w.s[f]=v}
+  if(k.startsWith('w.')){const w=curW(),f=k.slice(2);if(f==='quotaLayout')w.quotaLayout=Number(v);else if(f==='dir')setDir(w,v);else if(f==='top')w.top=v==='true';else if(['city','title','showTitle','autoClose','fpsMode','fpsDisp'].includes(f))w[f]=v;else w.s[f]=v}
   else if(k.startsWith('t.'))curT()[k.slice(2)]=v;
   else setP(k,v);
   return save();
@@ -27,6 +27,7 @@ function flushPreview(){
   return applyKey(change.key,change.value);
 }
 function preview(key,value){
+  CCPreview.refresh(key,value);
   if(pendingPreview&&pendingPreview.key!==key)flushPreview();
   pendingPreview={key,value,id:key.startsWith('w.')?selW:key.startsWith('t.')?selT:null};
   previewTimer??=setTimeout(()=>{
@@ -66,7 +67,11 @@ P.addEventListener('input',ev=>{const t=ev.target;
 });
 P.addEventListener('change',ev=>{flushPreview();const t=ev.target;
   if(t.dataset.wh){const w=curW(),v=+t.value;if(v){w[t.dataset.wh]=clamp(Math.round(v),t.dataset.wh==='w'?80:70,t.dataset.wh==='w'?ENV.wa.width:ENV.wa.height);save()}t.value=Math.round(w[t.dataset.wh]);return}
-  if(t.dataset.sel)applyKey(t.dataset.sel,t.value);
+  if(t.dataset.sel){
+    const key=t.dataset.sel;
+    applyKey(key,t.value);CCPreview.refresh(key,t.value);
+    if(key==='island.style'||key==='t.form')renderPage();
+  }
   if(t.dataset.lnk){setLink(curW(),t.value);return}
   if(t.dataset.txt){if(t._picked&&t._picked===t.value){t._picked=null;return}applyKey(t.dataset.txt,t.value.trim()).then(ok=>{if(ok)toast(IC.check,'已保存')});if(t.dataset.txt==='w.title'){const name=P.querySelector('.wlist .r.on .nm');if(name)name.firstChild.textContent=(curW().title||'文件夹')+' '}}
   if(['w.bg','w.ac','t.tc','t.icc','t.nc','ly.c','ly.hc','tb.c1'].includes(t.dataset.col))renderPage()});
@@ -94,6 +99,14 @@ function confirmAgain(button,label){
 }
 P.addEventListener('click',async ev=>{
   const q=s=>ev.target.closest(s);let x;
+  if(x=q('[data-library]')){libraryGroup='all';go('widgets','library');return}
+  if(x=q('[data-category]')){libraryGroup=x.dataset.category;renderPage();return}
+  if(x=q('[data-expand]')){CCPreview.expand();return}
+  if(x=q('[data-section]')){
+    section=x.dataset.section;renderPage();P.scrollTop=0;
+    if(!section&&page==='home')P.querySelector('[data-section]')?.focus({preventScroll:true});
+    return
+  }
   if(x=q('[data-city-refresh]')){refreshCity(x.closest('.set').querySelector('[data-city]'));return;}
   if(x=q('[data-sticker]')){applyKey('island.sticker',x.dataset.sticker);renderPage();return;}
   if(x=q('[data-island]')){await islandSettingAction(x);return;}
@@ -120,18 +133,19 @@ P.addEventListener('click',async ev=>{
     if(!list.length){toast(IC.warn,'请至少保留一项胶囊内容');return;}
     applyKey('island.contents',list);renderPage();return;
   }
-  if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='island.otpAlerts'){if(!S.island.otpAlerts){openOtpSafetyModal();return;}applyKey(k,false);renderPage();return;}if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);x.setAttribute("aria-checked",String(value));return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');x.setAttribute('aria-checked',String(x.classList.contains('on')));if(k==='on.island'&&page==='island')paintMailStatuses();if(k==='on.tb')setTimeout(renderPage,600);return}
-  if(x=q('.seg b')){const k=x.parentElement.dataset.seg;let v=x.dataset.v;if(k==='clock.h24')v=v==='true';if(k==='tb.fill'&&v!==S.tb.fill)S.tb.op=v==='clear'?0:60;applyKey(k,v);renderPage();if(k==='w.fit'&&v==='cover'&&curW().s.img)openCrop(curW());return}
+  if(x=q('[data-sw]')){const k=x.dataset.sw;if(k==='island.otpAlerts'){if(!S.island.otpAlerts){openOtpSafetyModal();return;}applyKey(k,false);renderPage();return;}if(k==='w.showTitle'||k==='w.autoClose'){const value=curW()[k.slice(2)]===false;applyKey(k,value);x.classList.toggle('on',value);x.setAttribute("aria-checked",String(value));return}applyKey(k,!(getP(k)??(k==='settings.frost'||k==='settings.tbFullNormal')));x.classList.toggle('on');x.setAttribute('aria-checked',String(x.classList.contains('on')));if(k==='on.island'&&page==='island')paintMailStatuses();if(page==='home'||k==='on.widgets'||k==='on.tbw'||k==='on.tb')renderPage();if(k==='on.tb')setTimeout(rerender,600);return}
+  if(x=q('.seg b')){const k=x.parentElement.dataset.seg;let v=x.dataset.v;if(k==='island.fpsCap'&&v!=='auto')v=Number(v);if(k==='clock.h24')v=v==='true';if(k==='tb.fill'&&v!==S.tb.fill)S.tb.op=v==='clear'?0:60;applyKey(k,v);renderPage();if(k==='w.fit'&&v==='cover'&&curW().s.img)openCrop(curW());return}
   if(x=q('[data-ck]')){const k=x.dataset.ck;applyKey(k,!getP(k));renderPage();return}
-  if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='island'){applyKey('island.preset',v);renderPage();return;}if(x.dataset.pre==='global'){S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
+  if(x=q('[data-pre]')){const v=x.dataset.v;if(x.dataset.pre==='island'){applyKey('island.preset',v);renderPage();return;}if(x.dataset.pre==='global'){S.settings.ccTheme=ccTheme();S.preset=v;applyTheme()}else curW().s.preset=v;save();renderPage();return}
   if(x=q('[data-tbs]')){const st=x.dataset.tbs;S.tb.style=st;Object.assign(S.tb,TB_PRESET[st]);S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-pal]')){S.tb.c1=x.dataset.pal;S.on.tb=true;save();renderPage();setTimeout(renderPage,700);return}
   if(x=q('[data-add]')){const t=x.dataset.add,d=WTYPES[t];
     const w={id:uid(),type:t,w:d.w,h:d.h,vis:true,top:false,lock:false,s:newStyle()};
     Object.assign(w,emptyPosition(w));
+    if(ExtUI.has(t)){await ExtUI.add(w);return;}
     if(t==='folder'){w.s.fit='cover';w.s.imgDim=32}
-    if(t==='launch'||t==='organizer'||t==='folder')w.items=[];S.widgets.push(w);selW=w.id;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';if(!await save())return;renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
-  if(x=q('[data-wt]')){const w=S.widgets.find(o=>o.id===x.closest('[data-pick]').dataset.pick),a=x.dataset.wt;
+    if(t==='launch'||t==='organizer'||t==='folder')w.items=[];S.widgets.push(w);selW=w.id;section='look';P.scrollTop=0;S.on.widgets=true;if(t==='lyrics')S.on.dlyric=true;if(t==='photo')w.s.fit='cover';if(!await save())return;renderPage();toast(d.ic,`已添加「${d.n}」到桌面（Win + D 查看），可直接拖动摆放`);return}
+  if(x=q('[data-wt]')){const w=S.widgets.find(o=>o.id===(x.closest('[data-pick]')?.dataset.pick??x.closest('[data-widget-actions]')?.dataset.widgetActions)),a=x.dataset.wt;
     if(a==='locate'){
       selW=w.id;renderPage();
       if(!S.on.widgets)toast(IC.warn,'桌面插件当前已关闭');
@@ -142,12 +156,12 @@ P.addEventListener('click',async ev=>{
     }
     if(a==='vis')w.vis=!w.vis;if(a==='top')w.top=!w.top;if(a==='lock')w.lock=!w.lock;if(a==='del'){if(selW===w.id)selW=null;await removeWithUndo('widget',{id:w.id},'已移除桌面插件');return;}
     save();renderPage();return}
-  if(x=q('[data-pick]')){selW=x.dataset.pick;X.send('desks','locate',selW);renderPage();return}
+  if(x=q('[data-pick]')){selW=x.dataset.pick;section='look';X.send('desks','locate',selW);renderPage();P.scrollTop=0;return}
   if(x=q('[data-nic]')){curT().ic=x.dataset.nic;save();renderPage();return}
   if(x=q('[data-tadd]')){const t=x.dataset.tadd;const w={id:uid(),type:t,zone:'right',width:t==='lyric'?240:0,form:t==='lyric'?'lyric':'icon-text',tc:'',bo:0,font:'Microsoft YaHei UI'};S.tbw.push(w);selT=w.id;S.on.tbw=true;save();renderPage();return}
   if(x=q('[data-tdel]')){ev.stopPropagation();if(selT===x.dataset.tdel)selT=null;await removeWithUndo('tbw',{id:x.dataset.tdel},'已移除任务栏挂件');return}
   if(x=q('[data-tid]')){selT=x.dataset.tid;renderPage();return}
-  if(x=q('[data-goto]')){go(x.dataset.goto);return}
+  if(x=q('[data-goto]')){go(x.dataset.goto,x.dataset.targetTab||'');revealSetting(x.dataset.focusKey);return}
   if(x=q('[data-url]')){X.openUrl(x.dataset.url);return}
   if(x=q('[data-m]')){if(!LIVE.media){toast(IC.warn,'没有正在播放的音乐');return}X.media(x.dataset.m);return}
   if(x=q('[data-b]')){const b=x.dataset.b,w=curW();let savedMessage;
@@ -155,9 +169,9 @@ P.addEventListener('click',async ev=>{
       const colors={preset:null,bg:null,ac:null};
       S.widgets.forEach(w=>Object.assign(w.s,colors));Object.assign(S.island,colors);
       S.tb.style=TB_STYLE(S.preset);Object.assign(S.tb,TB_PRESET[S.tb.style]);S.on.tb=true;
-      if(!await X.setState(S,true))return;applyTheme();renderPage();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、灵动岛、任务栏与控制中心`);return;
+      if(!await X.setState(S,true))return;applyTheme();renderPage();toast(IC.style,`已将「${PRESETS[S.preset]}」应用到全部插件、灵动岛、任务栏`);return;
     }
-    if(b==='syncAll'){const s=w.s;S.widgets.forEach(o=>o.s={...s,img:o.s.img,iw:o.s.iw,ih:o.s.ih,crop:o.s.crop,fit:o.s.fit,imgDim:o.s.imgDim,dir:o.s.dir});savedMessage='样式已同步到全部插件'}
+    if(b==='syncAll'){if(!confirmAgain(x,'确认同步到全部桌面插件？'))return;const s=w.s;S.widgets.forEach(o=>o.s={...s,img:o.s.img,iw:o.s.iw,ih:o.s.ih,crop:o.s.crop,fit:o.s.fit,imgDim:o.s.imgDim,dir:o.s.dir});savedMessage='样式已同步到全部插件'}
     if(b==='lockAll'){S.settings.lockAll=!S.settings.lockAll;savedMessage=S.settings.lockAll?'已锁定全部插件':'已解除全部锁定'}
     if(b==='wReset'){if(!confirmAgain(x,'确认恢复默认样式？'))return;Object.assign(w.s,newStyle());}
     if(b==='bgReset')w.s.bg=null;
@@ -182,7 +196,7 @@ P.addEventListener('click',async ev=>{
     if(b==='import'){const r=await X.importCfg();if(r){S=X.getState();applyTheme();renderPage();toast(IC.check,'配置已导入')}return}
     if(b==='reset'){
       if(!confirmAgain(x,'确认恢复全部默认？'))return;
-      if(!await X.resetCfg())return;S=X.getState();selW=selT=null;applyTheme();renderPage();toast(IC.check,'已恢复默认');return;
+      if(!await X.resetCfg())return;S=X.getState();selW=selT=null;section='';applyTheme();renderPage();toast(IC.check,'已恢复默认');return;
     }
     if(b==='quit'){X.quit();return}
     if(!await save())return;
@@ -227,6 +241,7 @@ $('#frostFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 
 /* ---- 实时刷新 ---- */
 function liveTick(){
+  if(page==='home')CCPreview.tick();
   const m=LIVE.media,p=mediaPos();
   const pp=$('#ccProg');if(pp)pp.style.width=(m&&m.dur>0?p/m.dur*100:0)+'%';
   const pt=$('#ccPt');if(pt)pt.textContent=m&&m.dur>0?fmt(p)+' / '+fmt(m.dur):'';
@@ -236,7 +251,7 @@ setInterval(()=>{if(!document.hidden&&(page==='home'||page==='music'))liveTick()
 function rerender(){const st=P.scrollTop;const a=document.activeElement;if(a&&P.contains(a)&&a.matches('input,select'))return;renderPage();P.scrollTop=st}
 let mKey='';
 window.onLive=k=>{
-  if(k==='weather')paintCities();
+  if(k==='weather'){paintCities();CCPreview.updateWeather()}
   if(k==='fps'||k==='env')updateFpsPage();
   if(k==='media'){const m=LIVE.media,nk=m?m.title+'|'+m.artist+'|'+m.playing+'|'+m.thumbUrl:'';if(nk!==mKey){mKey=nk;if(page==='home'||page==='music')rerender()}}
   if((k==='lyrics'||k==='cover')&&page==='music')rerender();

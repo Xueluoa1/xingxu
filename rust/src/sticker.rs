@@ -16,12 +16,12 @@ const ATTRS: &str = "id class style xmlns xmlns:xlink version viewBox preserveAs
 const ANIMATE: &str = "x x1 x2 y y1 y2 cx cy r rx ry opacity fill stroke transform width height d";
 const FUNCTIONS: &str = "rgb rgba hsl hsla translate translatex translatey rotate scale scalex scaley matrix skewx skewy cubic-bezier steps calc var";
 static LOCAL_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)url\(\s*#[\w.-]+\s*\)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)url\(\s*#[\w.-]+\s*\)").expect("invalid static sticker pattern"));
 static KEYFRAMES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)@(?:-webkit-)?keyframes\s+[\w-]+").unwrap());
-static CSS_FUNCTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([\w-]+)\s*\(").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)@(?:-webkit-)?keyframes\s+[\w-]+").expect("invalid static sticker pattern"));
+static CSS_FUNCTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([\w-]+)\s*\(").expect("invalid static sticker pattern"));
 static XML_HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^<\?xml\s+version\s*=\s*["']1\.[01]["'](?:\s+encoding\s*=\s*["'](?i:utf-8)["'])?(?:\s+standalone\s*=\s*["'](?:yes|no)["'])?\s*\?>"#).unwrap()
+    Regex::new(r#"^<\?xml\s+version\s*=\s*["']1\.[01]["'](?:\s+encoding\s*=\s*["'](?i:utf-8)["'])?(?:\s+standalone\s*=\s*["'](?:yes|no)["'])?\s*\?>"#).expect("invalid static sticker pattern")
 });
 
 fn allowed(names: &str, s: &str) -> bool {
@@ -176,6 +176,7 @@ pub fn import(profile: &Path, source: &Path) -> io::Result<Value> {
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
     let valid = match ext.as_str() {
+        "jpg" | "jpeg" => bytes.starts_with(&[0xff,0xd8,0xff]),
         "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
         "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
         "apng" | "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),

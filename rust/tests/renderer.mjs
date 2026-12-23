@@ -10,29 +10,52 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const exe=process.env.XINGXU_TEST_EXE||path.join(root,'dist','星叙.exe');
+const controlLayout=process.argv.includes('--control-layout');
 const glass=process.argv.includes('--glass');
+const switchGlass=glass&&process.argv.includes('--switch-from-native');
 const idle=process.argv.includes('--idle');
+const readings=process.argv.includes('--desktop-readings');
 const edges=process.argv.includes('--window-edges');
 const inspect=process.argv.includes('--inspect-widgets');
 const coverSeed=process.argv.includes('--cover-seed');
 const batteryAlerts=process.argv.includes('--battery-alerts');
 const rotation=process.argv.includes('--island-rotation');
+const quotaIsland=process.argv.includes('--quota-island');
+if(quotaIsland&&process.argv.includes('--inspect-widgets'))throw Error('双环测试仅使用独立配置');
 const parity=process.argv.includes('--coach-mail-history');
 const configParity=process.argv.includes('--config-parity');
 const nativeTodo=process.argv.includes('--native-todo');
 if((configParity||nativeTodo) && inspect)throw Error('此项验收需要新建的独立配置目录');
+if(readings&&inspect)throw Error('桌面读数仅用临时配置验证');
 const profile=inspect?process.env.XINGXU_ACCEPTANCE_PROFILE:await mkdtemp(path.join(os.tmpdir(),'xingxu-editor-'));
 if(inspect)assert.ok(profile&&path.isAbsolute(profile),'需要指定待验证的测试配置目录');
 const normalProfile=inspect&&process.argv.includes('--normal-profile');
 if(normalProfile)assert.equal(path.resolve(profile),path.join(process.env.APPDATA,'XingXu-Rust'));
 const profileArgs=normalProfile?[]:['--profile',profile];
 const cfg=JSON.parse(await readFile(path.join(root,'assets','defaults.json'),'utf8'));
+const extensions=process.argv.includes('--extensions');
+const accountCheck=extensions&&process.argv.includes('--account-check');
+if(accountCheck&&inspect)throw Error('只允许在隔离配置中检查组件');
+const nativeLayout=process.argv.includes('--native-layout-only');
+const nativeRoundtrip=nativeLayout||process.argv.includes('--native-roundtrip');
+const hourlyWeather=process.argv.includes('--hourly-weather');
+const quotaLayout=process.argv.includes('--quota-layout');
+const liveQuota=quotaLayout&&process.argv.includes('--live-codex');
+if(quotaLayout&&inspect)throw Error('额度布局测试仅使用独立配置');
+if(hourlyWeather&&inspect)throw Error('逐时天气测试只使用新建的独立配置');
+// These tests intentionally exercise the retained WebView fallback's DOM.
+if(idle||rotation||quotaIsland||parity||batteryAlerts||glass)cfg.island.renderer='webview';
 const todo=cfg.widgets.find(w=>w.type==='todo');
 cfg.widgets=[{...todo,x:100,y:100},{...todo,id:'qa-folder',type:'folder',x:500,y:100,title:'验收文件夹',items:[]}];
+if(readings){
+  cfg.widgets=['sys','sys','clock','clock'].map((type,i)=>({...todo,id:'reading-'+i,type,
+    x:100+i%2*400,y:i<2?100:370,vis:true,top:false}));
+  cfg.settings.city='';
+}
 if(nativeTodo)cfg.widgets=[{...todo,id:'qa-desk',x:90,y:100,top:false,vis:true},{...todo,id:'qa-top',x:510,y:100,top:true,vis:true}];
 Object.assign(cfg.on,{widgets:true,island:glass||idle,tb:false,tbw:false});
 if(coverSeed){cfg.on.island=true;cfg.island.music=true;cfg.island.clipboardEnabled=false;}
-if(rotation){
+if(rotation||quotaIsland){
   cfg.on.island=true;
   Object.assign(cfg.island,{contents:['system','battery','music','weather'],compact:'system',music:false,trigger:'click',
     autoMusic:false,autoFps:false,trackAlerts:false,alerts:false,osdAlerts:false,clipboardEnabled:false,form:'capsule',fullscreen:'show'});
@@ -70,15 +93,46 @@ if(idle){
   cfg.clock.sec=true;
   Object.assign(cfg.island,{trigger:'click',style:'workbench',form:'capsule',fullscreen:'show',clipboardEnabled:false,music:false});
 }
+if(nativeRoundtrip){
+  cfg.on.island=true;
+  Object.assign(cfg.island,{renderer:'native',trigger:'click',compact:'system',weatherView:'week',music:false,clipboardEnabled:false,fullscreen:'show'});
+  cfg.widgets.push({...todo,id:'qa-weather',type:'weather',w:400,h:260,x:60,y:480,s:{...todo.s}});
+}
 if(glass)Object.assign(cfg.island,{preset:null,display:'follow'});
+if(accountCheck){
+  Object.assign(cfg.extensions.ai_quota,{enabled:true,consented:true,localProbe:true,codexAccount:false,cards:[],refreshMinutes:0});
+  Object.assign(cfg.extensions.bilibili,{enabled:true,consented:true,autoSign:false});
+  cfg.widgets=[{...todo,id:'qa-bili',type:'bilibili',w:350,h:280,x:60,y:80,vis:true,top:false}];
+}
+if(hourlyWeather){
+  cfg.settings.wxSrc='cma';
+  cfg.widgets=[{...todo,id:'qa-hourly',type:'weather',city:'上海',w:360,h:240,x:80,y:80,s:{...todo.s}}];
+}
+if(quotaLayout){
+  cfg.preset='classic';
+  Object.assign(cfg.extensions.ai_quota,{enabled:true,consented:true,localProbe:liveQuota,codexAccount:liveQuota,agyAccount:false,cards:[],pages:[],refreshMinutes:0});
+  cfg.widgets=[{...todo,id:'qa-quota',type:'ai_quota',w:350,h:300,x:80,y:80,top:false,vis:true,s:{...todo.s,op:80,fs:100}}];
+}
+if(switchGlass){
+  cfg.preset='classic';
+  Object.assign(cfg.island,{renderer:'native',form:'capsule',edge:'top',music:false,clipboardEnabled:false,sticker:'none'});
+}
 Object.assign(cfg.settings,{city:'',fpsRecord:false,fullpause:false});
+if(controlLayout){
+  assert.ok(!inspect&&!hourlyWeather&&!quotaLayout&&!extensions);
+  const base=JSON.parse(await readFile(path.join(root,'assets','defaults.json'),'utf8'));
+  cfg.preset='mono';cfg.widgets=[...base.widgets,...cfg.widgets.slice(1)];
+  Object.assign(cfg.settings,{city:'',auto:false,fpsRecord:false});
+  Object.assign(cfg.island,{music:false,clipboardEnabled:false,otpAlerts:false,mailboxes:[]});
+  Object.assign(cfg.on,{island:false,tb:false,tbw:false,widgets:true});
+}
 if(!inspect)await writeFile(path.join(profile,'config.json'),configParity?'{"v":1,':JSON.stringify(cfg));
 const listener=net.createServer().listen(0,'127.0.0.1');
 await new Promise(resolve=>listener.once('listening',resolve));
 const port=listener.address().port;
 await new Promise(resolve=>listener.close(resolve));
-const env={...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port};
-const app=spawn(exe,profileArgs,{env,windowsHide:true,stdio:'ignore'});
+const env={...process.env,...(nativeRoundtrip?{XINGXU_NATIVE_PROBE:'1'}:{}),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port};
+const app=spawn(exe,hourlyWeather||quotaLayout?['--hidden',...profileArgs]:profileArgs,{env,windowsHide:true,stdio:'ignore'});
 const closed=new Promise(resolve=>app.once('exit',resolve));
 const sockets=[];
 async function until(fn,description){
@@ -90,7 +144,8 @@ async function connect(role){
   const target=await until(async()=>{
     try {
       const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
-      return pages.find(p=>new URL(p.url).origin==='http://xingxu.localhost' && new URL(p.url).searchParams.get('role')===role);
+      const origin=role==='cc'?'https://xingxu.localhost':'http://xingxu.localhost';
+      return pages.find(p=>new URL(p.url).origin===origin && new URL(p.url).searchParams.get('role')===role);
     }catch{return false;}
   },role+' 测试页面未创建');
   const ws=new WebSocket(target.webSocketDebuggerUrl);
@@ -115,7 +170,10 @@ async function connect(role){
     if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
-  await until(()=>evaluate("document.readyState==='complete'&&!!window.xx"),role+' 未就绪');
+  await until(async()=>{
+    try{return await evaluate("document.readyState==='complete'&&!!window.xx");}
+    catch(e){if(e.message.includes('Cannot find default execution context'))return false;throw e;}
+  },role+' 未就绪');
   return {send,evaluate};
 }
 async function checkGlass(desk,cc){
@@ -125,13 +183,18 @@ async function checkGlass(desk,cc){
     ctx.fillStyle='#2460f0';ctx.fillRect(40,0,40,40);
     return xx.saveImage(c.toDataURL('image/png'));
   })()`);
-  assert.ok(src.startsWith('http://xingxu.localhost/image/'));
+  assert.ok(src.startsWith('https://xingxu.localhost/image/'));
+  const desktopSrc=src.replace(/^https:/,'http:');
   const change=code=>cc.evaluate(`(()=>{const s=xx.getState();${code};xx.setState(s)})()`);
+  if(switchGlass){
+    await cc.evaluate("go('island','performance');document.querySelector('[data-seg=\"island.renderer\"] [data-v=\"webview\"]').click()");
+    await until(()=>cc.evaluate("xx.getState().island.renderer==='webview'"),'未切换兼容模式');
+  }
   await change(`s.preset='glass';s.settings.frost=true;s.settings.frostImg=${JSON.stringify(src)}`);
   const island=await connect('island');
   const widget="document.querySelector('.wg[data-t=todo]')";
-  const hasDeskImage=()=>desk.evaluate(`${widget}?.querySelector('.frost i')?.style.backgroundImage.includes(${JSON.stringify(src)})`);
-  const hasIslandImage=()=>island.evaluate(`document.querySelector('#frost').style.backgroundImage.includes(${JSON.stringify(src)})`);
+  const hasDeskImage=()=>desk.evaluate(`${widget}?.querySelector('.frost i')?.style.backgroundImage.includes(${JSON.stringify(desktopSrc)})`);
+  const hasIslandImage=()=>island.evaluate(`document.querySelector('#frost').style.backgroundImage.includes(${JSON.stringify(desktopSrc)})`);
   async function sampleSurface(){
     const clip=await desk.evaluate(`(()=>{const r=${widget}.getBoundingClientRect();return {x:r.left+r.width*.7,y:r.bottom-20,width:5,height:5,scale:1}})()`);
     const {data}=await desk.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:false});
@@ -158,7 +221,12 @@ async function checkGlass(desk,cc){
     await change("s.widgets.find(w=>w.type==='todo').s.bg=null");
     await until(hasDeskImage,'使用预设后桌面未恢复壁纸 '+preset);
   }
-  await change("s.settings.frostImg=null");
+  await change("s.preset='liquid'");
+  await until(()=>desk.evaluate(`(()=>{
+    const c=${widget}?.querySelector('canvas.liquid-surface');
+    return c && c.getContext('2d').getImageData(c.width>>1,c.height>>1,1,1).data[3]>0;
+  })()`),'液态玻璃未绘制 WebGL 纹理');
+  await change("s.preset='glass';s.settings.frostImg=null");
   await until(()=>island.evaluate("(live.wall||'')===(xx.env().wall||'')&&wallSrc===(xx.env().wall||'')"),'改回系统壁纸后灵动岛仍保留自选图片');
   if(process.argv.includes('--wallpaper-engine')){
     await desk.send('Emulation.setDefaultBackgroundColorOverride',{color:{r:0,g:0,b:0,a:0}});
@@ -247,7 +315,7 @@ async function checkEdges(cc){
   const radius=await cc.evaluate("getComputedStyle(document.getElementById('cc'),'::before').borderTopLeftRadius");
   for(const preset of presets){
     const border=await cc.evaluate(`(async()=>{
-      go('home');document.querySelector('[data-pre="global"][data-v="${preset}"]').click();
+      go('home','styles');document.querySelector('[data-pre="global"][data-v="${preset}"]').click();
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const el=document.getElementById('cc'),s=getComputedStyle(el,'::before'),r=el.getBoundingClientRect();
       return {preset:S.preset,corners:['TopLeft','TopRight','BottomRight','BottomLeft'].map(k=>s['border'+k+'Radius']),
@@ -256,8 +324,12 @@ async function checkEdges(cc){
     })()`);
     assert.equal(border.preset,preset);assert.ok(border.full);
     assert.ok(border.corners.every(rad=>rad===(border.rounded?'8px':'0px')));assert.ok(border.edges.every(([s,w])=>s==='solid'&&w>0));
+    // Let the compositor present the new theme and the baseline separately.
+    const present=()=>cc.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+    await present();
     const {data}=await cc.send('Page.captureScreenshot',{format:'png'});
     await cc.evaluate("document.getElementById('cc').style.setProperty('--window-edge','transparent','important')");
+    await present();
     const reference=(await cc.send('Page.captureScreenshot',{format:'png'})).data;
     await cc.evaluate("document.getElementById('cc').style.removeProperty('--window-edge')");
     const painted=await cc.evaluate(`(async()=>{
@@ -280,9 +352,9 @@ async function checkEdges(cc){
         return pixel[3]===255&&color.slice(0,3).every((v,i)=>Math.abs(v*alpha+under[i]*(1-alpha)-pixel[i])<=5)
           &&pixel.slice(0,3).some((v,i)=>Math.abs(v-under[i])>=2);
       });
-      return [...edges,...corners];
+      return {checks:[...edges,...corners],color,pixel:[...ctx.getImageData(Math.floor(w/2),0,1,1).data],base:[...base.getImageData(Math.floor(w/2),0,1,1).data]};
     })()`);
-    assert.ok(painted.every(Boolean),preset+' 截图外沿缺失 '+painted);
+    assert.ok(painted.checks.every(Boolean),preset+' 截图外沿缺失 '+JSON.stringify(painted));
     results.push(preset);
   }
   if(process.argv.includes('--pixels-only'))return {themes:results,verifiedEdges:4*results.length,verifiedCorners:4*results.length,radius};
@@ -323,6 +395,10 @@ async function checkBattery(){
   }
   await snapshot([{...mouse,stale:true}]);
   await until(()=>island.evaluate("xx.islandGet().peripherals.devices[0]?.stale"),'未收到缓存样本');
+  await until(async()=>(await capsule()).includes('上次 64%'),'未展示上次鼠标电量');
+  assert.equal(await island.evaluate("lowDevices().length"),0);
+  await snapshot([mouse]);
+  await until(async()=>{const text=await capsule();return text.includes('64%')&&!text.includes('上次');},'相同电量恢复时缓存标识未清除');
   await snapshot([{...mouse,level:62}]);await percent(62);
   assert.deepEqual(await island.evaluate("Array.from(seenNotices.values())"),[]);
   async function expect(kind,devices){
@@ -353,6 +429,7 @@ async function checkRotation(cc){
     await native('Island',label);
   };
   await cc.evaluate(`document.querySelector('[data-go="island"]').click()`);
+  await cc.evaluate("document.querySelector('[data-section=contents]').click()");
   await until(()=>cc.evaluate(`!!document.querySelector('[data-sw="island.autoCycle"]')`),'轮播开关缺失');
   const interval=async n=>cc.evaluate(`(()=>{const el=document.querySelector('[data-rg="island.cycleSeconds"]');el.value=${n};for(const name of ['input','change'])el.dispatchEvent(new Event(name,{bubbles:true}));})()`);
   const enabled=()=>cc.evaluate(`document.querySelector('[data-sw="island.autoCycle"]').click()`);
@@ -421,8 +498,194 @@ async function checkRotation(cc){
 }
 let result;
 try{
-  const desk=await connect('desk'), cc=await connect('cc');
-  if(nativeTodo){
+  const desk=await connect('desk'), cc=hourlyWeather||quotaLayout?null:await connect('cc');
+  if(controlLayout)result=await (await import('./control-layout.mjs')).check({cc,profile,until,delay});
+  else if(quotaIsland){
+    const island=await connect('island');
+    const cases=[];
+    for(const [edge,form,agent,icon,five,week,enabled] of [
+      ['top','capsule','Codex','codex',82,46,['codex']],
+      ['top','capsule','Codex','codex',95,37,['codex','antigravity']],
+      ['left','capsule','Claude Code','claude',0,100,['claude']],
+      ['top','capsule','Codex','codex',82,46],
+      ['top','notch','Claude Code','claude',0,100],
+      ['left','capsule','反重力 · Claude / GPT','antigravity',null,15],
+      ['right','split','Codex','codex',33,null]
+    ]){
+      const agents=[{name:'Codex',icon:'codex',five:82,week:46},{name:'Claude Code',icon:'claude',five:0,week:100},{name:'反重力 · Claude / GPT',icon:'antigravity',five:33,week:null}].filter(a=>!enabled||enabled.includes(a.icon));
+      Object.assign(agents.find(a=>a.icon===icon),{name:agent,five,week});
+      await island.evaluate(`(()=>{
+        Object.assign(S.island,{edge:'${edge}',form:'${form}',autoCycle:false,trigger:'click',delay:120,stickerGlobal:true,sticker:'cat'});
+        live.quotas=[{agents:${JSON.stringify(agents)}}];live.notice=null;
+        activeMode();manualMode='quota0';render();return true;
+      })()`);
+      await delay(550);
+      const info=await island.evaluate(`(()=>{
+        const icons=[...document.querySelectorAll('#badge .is-quota-icon')],cap=$('#cap').getBoundingClientRect();
+        const fits=icons.every(el=>{const r=el.getBoundingClientRect();return r.width>=29&&r.top>=cap.top-1&&r.left>=cap.left-1&&r.right<=cap.right+1&&r.bottom<=cap.bottom+1});
+        const loaded=icons.every(el=>el.querySelector('img')?.naturalWidth>0);
+        root.dispatchEvent(new PointerEvent('pointerenter'));
+        const inline=$('.quota-inline');
+        return {mode:root.dataset.mode,count:icons.length,loaded,fits,inline:inline?.textContent,inlineVisible:inline&&inline.getBoundingClientRect().width>0&&inline.scrollWidth<=$('#second').clientWidth+1};
+      })()`);
+      await delay(750);
+      const detail=await island.evaluate(`(()=>{
+        const list=document.querySelector('.quota-list');
+        const rows=[...document.querySelectorAll('.quota-list .quota-line')];
+        const text=rows.map(row=>row.textContent);
+        const visible=opened&&list?.getBoundingClientRect().width>0&&rows.length>0&&list.scrollHeight<=list.clientHeight+1;
+        root.dispatchEvent(new PointerEvent('pointerleave'));
+        return {visible,text};
+      })()`);
+      Object.assign(info,detail);
+      assert.equal(info.mode,'quota0');
+      assert.equal(info.count,agents.length);
+      if(agents.length===1){assert.equal(info.inline,'5h'+five+'%周'+week+'%');assert.ok(info.inlineVisible,JSON.stringify(info));}else assert.equal(info.inline,undefined);
+      assert.ok(info.loaded&&info.visible&&info.fits,JSON.stringify({edge,form,info}));
+      const pct=n=>n==null?'—':n+'%';
+      assert.deepEqual(info.text,agents.map(a=>a.name+pct(a.five)+pct(a.week)));
+      await delay(450);
+      assert.ok(await island.evaluate("!opened&&!document.querySelector('#quotaPanel')"));
+      cases.push(info);
+    }
+    const allSources=await island.evaluate(`(()=>{
+      Object.assign(S.island,{edge:'top',form:'capsule',autoCycle:false});
+      live.quotas=[{agents:[{name:'Codex',icon:'codex',five:82,week:46},
+        {name:'WorkBuddy',icon:'workbuddy',value:'1080 积分'},
+        {name:'Cursor · 每月',icon:'summary',value:'剩余 32%'},
+        {name:'DeepSeek · API',icon:'api',value:'¥12.00'}]}];
+      manualMode='quota0';render();setOpen(true);
+      const rows=[...document.querySelectorAll('.quota-list .quota-line')].map(e=>e.textContent);
+      const buttons=[...drawer.querySelectorAll('[data-quota-tab]')];
+      const shown=buttons.every(b=>!b.hidden);
+      live.quotas=[];manualMode=null;render();
+      return {rows,shown,hidden:buttons.length===2&&buttons.every(b=>b.hidden)&&!opened&&!document.querySelector('#quotaPanel')};
+    })()`);
+    assert.ok(allSources.shown&&allSources.hidden,JSON.stringify(allSources));
+    assert.deepEqual(allSources.rows,['Codex82%46%','WorkBuddy1080 积分','Cursor · 每月剩余 32%','DeepSeek · API¥12.00']);
+    await island.evaluate(`(()=>{
+      Object.assign(S.island,{edge:'top',form:'capsule',autoCycle:false});
+      live.quotas=[{agents:[
+        {name:'反重力 · Gemini',icon:'antigravity',five:81,week:42,collapsed:false},
+        {name:'反重力 · Claude / GPT',icon:'antigravity',five:25,week:33,collapsed:true}]}];
+      manualMode='quota0';render();
+      return true;
+    })()`);
+    await delay(550);
+    const preferred=await island.evaluate(`(()=>{
+      const compact=$('.quota-inline')?.textContent;
+      setOpen(true);
+      const expanded=[...document.querySelectorAll('.quota-list .quota-line')].map(e=>e.textContent);
+      setOpen(false);
+      return {compact,expanded};
+    })()`);
+    assert.deepEqual(preferred,{compact:'5h25%周33%',expanded:['反重力 · Gemini81%42%','反重力 · Claude / GPT25%33%']});
+    result={cases,allSources,preferred};
+  }
+  else if(readings){
+    await until(()=>desk.evaluate("document.querySelectorAll('.wg[data-t=sys]').length===2"),'缺少系统挂件');
+    result=await desk.evaluate(`(()=>{
+      LIVE.sys={cpu:38,mem:67,disk:90,down:1048576,up:4096};
+      updateSystem();
+      const texts=k=>Array.from(qa('[data-k='+k+']'),e=>e.textContent);
+      const cpu=texts('cpu'),times=texts('time');
+      const mo=new MutationObserver(()=>{});
+      mo.observe(L,{childList:true,attributes:true,subtree:true});
+      for(let i=0;i<40;i++)updateSystem();
+      const writes=mo.takeRecords().length;
+      mo.disconnect();
+      const previous=structuredClone(S);
+      S.widgets[0].vis=false;
+      S.widgets[2].vis=false;
+      S.sysItems.disk=false;
+      renderWidgets(previous);
+      LIVE.sys.cpu=57;
+      onDesktopLive('sys');
+      const changed={cpu:texts('cpu'),disk:texts('disk'),clocks:texts('time').length};
+      const before=structuredClone(S);
+      S.sysItems.disk=true;
+      S.widgets[0].vis=true;
+      renderWidgets(before);
+      return {cpu,validClocks:times.length===2&&times.every(t=>t&&t===times[0]),
+              writes,changed,restored:texts('disk')};
+    })()`);
+    assert.deepEqual(result,{cpu:['38%','38%'],validClocks:true,writes:0,
+                             changed:{cpu:['57%'],disk:[],clocks:1},restored:['90%','90%']});
+  }else if(quotaLayout){
+    result=await (await import('./quota.mjs')).check({desk,until,root,profile,delay,liveQuota});
+  }else if(hourlyWeather){
+    result=await desk.evaluate(`(async()=>{
+      const root=document.querySelector('[data-id="qa-hourly"]');
+      const [a,b]=await Promise.all([xx.weatherRefresh('上海'),xx.weatherRefresh('上海')]);
+      if(!a||a.err||a.at!==b?.at)throw Error('未收到同一份上海天气');
+      const views=[],credit=[];
+      for(const key of ['week','hourly','details','hourly']){
+        root.querySelector('[data-a="wx-'+key+'"]').click();
+        const area=root.querySelector('[data-k=wxdays]');
+        views.push(area.childElementCount);
+        credit.push(root.querySelector('[data-a=wx-source]').getBoundingClientRect().width>0);
+        if(key==='hourly' && !a.hourly.slice(0,6).every(h=>area.textContent.includes(h.time.slice(11,16))))throw Error('逐时卡片时间不匹配');
+      }
+      return {source:a.source,days:a.days.length,hours:a.hourly.length,
+        supplemented:a.hourly.slice(0,6).some(h=>h.source==='openmeteo'),views,credit,
+        sameSnapshot:LIVE.wx['上海'].at===a.at};
+    })()`);
+    assert.equal(result.source,'cma');assert.equal(result.days,7);assert.ok(result.hours>=6);
+    assert.deepEqual(result.views,[7,6,6,6]);assert.ok(result.sameSnapshot);
+    assert.deepEqual(result.credit,[false,result.supplemented,false,result.supplemented]);
+  }
+  else if(extensions)result=await (await import('./extensions.mjs')).check({cc,desk,profile,until,delay});
+  else if(nativeRoundtrip){
+    const status=async()=>JSON.parse((await promisify(execFile)('pwsh.exe',['-NoProfile','-File',path.join(root,'tests/native-status.ps1'),'-AppId',String(app.pid)],{windowsHide:true})).stdout);
+    const initial=await status();assert.ok(initial.frames>0&&initial.visible);
+    const interaction=nativeLayout?null:JSON.parse((await promisify(execFile)('pwsh.exe',['-NoProfile','-File',path.join(root,'tests/native-interaction.ps1'),'-AppId',String(app.pid)],{windowsHide:true})).stdout);
+    const saved=async()=>JSON.parse(await readFile(path.join(profile,'config.json'),'utf8')).island;
+    if(!nativeLayout)await until(async()=>(await saved()).weatherView==='hourly','原生天气页点击未切换到逐时预报');
+    await cc.evaluate("go('island','performance')");
+    const choose=async(k,v)=>{
+      await cc.evaluate(`document.querySelector('[data-seg="island.${k}"] [data-v="${v}"]').click()`);
+      await until(async()=>(await saved())[k]===v,'设置未保存 '+k);
+    };
+    for(const cap of [30,60,120,165,'auto'])await choose('fpsCap',cap);
+    await cc.evaluate("go('island','place')");
+    const displays=await cc.evaluate('xx.env().displays');
+    const placements=[];
+    for(const d of displays){
+      await cc.evaluate(`(()=>{const el=document.querySelector('select[data-sel="island.display"]');el.value=${JSON.stringify(d.id)};el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      await until(async()=>(await saved()).display===d.id,'显示器未保存 '+d.id);
+      const w=await status();
+      assert.ok(w.frames>0&&w.visible);
+      assert.deepEqual(w.bounds,w.visualBounds);
+      assert.ok(w.dpi>0&&w.dpi===w.visualDpi);
+      placements.push({hz:d.hz,dpi:w.dpi,bounds:w.bounds});
+    }
+    assert.equal(new Set(placements.map(p=>String(p.bounds))).size,displays.length);
+    await cc.evaluate("go('island','performance')");
+    await choose('renderer','webview');
+    const fallback=await connect('island');
+    await fallback.evaluate("setOpen(true,'focus')");
+    await until(()=>fallback.evaluate("root.dataset.state==='expanded'"),'回退展开失败');
+    assert.equal((await status()).frames,0);
+    await choose('renderer','native');
+    await until(async()=>{const current=await status();return current.frames>0&&current.visible},'未恢复原生窗口');
+    const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    assert.ok(!targets.some(p=>new URL(p.url).searchParams.get('role')==='island'),'回退窗口未释放');
+    const views=await desk.evaluate(`(async()=>{
+      const root=document.querySelector('[data-id="qa-weather"]');
+      const observed=[];
+      const city='';
+      LIVE.wx[city]={city,code:1,temp:18,hum:61,sunrise:'06:40',sunset:'18:20',days:Array.from({length:7},(_,i)=>({d:'2026-12-2'+i,weekday:'周一',min:5,max:21,code:1})),hourly:Array.from({length:6},(_,i)=>({time:'2026-12-20T1'+i+':00',code:0,temp:18}))};
+      updateWeather();
+      for(const key of ['week','hourly','details','week']){
+        root.querySelector('[data-a="wx-'+key+'"]').click();
+        observed.push(root.querySelector('[data-k=wxdays]').childElementCount);
+      }
+      return observed;
+    })()`);
+    assert.deepEqual(views,[7,6,6,7]);
+    result={interaction,placements,frames:initial.frames,capSettings:true,fallback:true,release:true,views};
+  }
+  else if(nativeTodo){
     const script=path.join(root,'tests','todo-input.ps1');
     const saved=async text=>JSON.parse(await readFile(path.join(profile,'config.json'),'utf8')).todos.some(t=>t.t===text);
     for(const [role,page] of [['desk',desk],['deskTop',await connect('deskTop')]]){
@@ -478,7 +741,7 @@ try{
     await until(()=>island.evaluate("root.dataset.state==='collapsed'"),'灵动岛未收起');
     console.log(JSON.stringify({clockAfterIdle:true,islandExpandFocusFold:true}));
   }
-  if(!edges&&!inspect&&!coverSeed&&!batteryAlerts&&!rotation&&!parity&&!configParity&&!nativeTodo){
+  if(!controlLayout&&!readings&&!quotaLayout&&!hourlyWeather&&!extensions&&!nativeRoundtrip&&!edges&&!inspect&&!coverSeed&&!batteryAlerts&&!rotation&&!parity&&!configParity&&!nativeTodo){
     if(glass)await checkGlass(desk,cc);
     else await checkEditor(desk,cc);
   }

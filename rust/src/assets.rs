@@ -9,32 +9,52 @@ use wry::http::Response;
 mod preview;
 pub use preview::serve;
 pub const ORIGIN: &str = "http://xingxu.localhost";
+pub const CC_ORIGIN: &str = "https://xingxu.localhost";
 const PREFIX: &str = "http://xingxu.localhost/image/";
-fn built_in(path: &str) -> Option<(&'static str, &'static [u8])> {
+const CC_PREFIX: &str = "https://xingxu.localhost/image/";
+pub(crate) fn built_in(path: &str) -> Option<(&'static str, &'static [u8])> {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"))
 }
 pub fn mapped(s: &str) -> String {
     format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(s))
 }
-pub fn translate(v: &mut Value, out: bool) {
+pub fn translate(v: &mut Value, out: bool, control: bool) {
+    let prefix = if control { CC_PREFIX } else { PREFIX };
     match v {
-        Value::String(s) if out && s.starts_with("file:///") => *s = mapped(s),
-        Value::String(s) if !out && s.starts_with(PREFIX) => {
-            if let Some(url) = decode(&s[PREFIX.len()..]) {
+        Value::String(s) if out && s.starts_with("file:///") => {
+            *s = if control { format!("{prefix}{}", URL_SAFE_NO_PAD.encode(s.as_bytes())) } else { mapped(s) };
+        }
+        Value::String(s) if !out && s.starts_with(prefix) => {
+            if let Some(url) = decode(&s[prefix.len()..]) {
                 *s = url
             }
         }
         Value::Object(o) => {
             for a in o.values_mut() {
-                translate(a, out)
+                translate(a, out, control)
             }
         }
         Value::Array(a) => {
             for val in a {
-                translate(val, out)
+                translate(val, out, control)
             }
         }
         _ => {}
+    }
+}
+#[test]
+fn separate_control_origin_preserves_local_images() {
+    let original = serde_json::json!({"items":[{"src":"file:///D:/folder/photo.png"}]});
+    for control in [true, false] {
+        let mut value = original.clone();
+        translate(&mut value, true, control);
+        let origin = if control { CC_ORIGIN } else { ORIGIN };
+        assert!(value["items"][0]["src"].as_str().unwrap().starts_with(&format!("{origin}/image/")));
+        let translated = value.clone();
+        translate(&mut value, false, !control);
+        assert_eq!(value, translated);
+        translate(&mut value, false, control);
+        assert_eq!(value, original);
     }
 }
 fn decode(s: &str) -> Option<String> {
@@ -101,5 +121,9 @@ fn reply(found: Option<(&'static str, Cow<'static, [u8]>)>) -> Response<Cow<'sta
     } else {
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     };
-    Response::builder().status(status).header("Content-Type",ty).header("X-Content-Type-Options","nosniff").header("Content-Security-Policy",csp).body(bytes).unwrap()
+    Response::builder().status(status).header("Content-Type",ty).header("X-Content-Type-Options","nosniff").header("Content-Security-Policy",csp).body(bytes).unwrap_or_else(|_| {
+        let mut failure = Response::new(Cow::Borrowed(&[][..]));
+        *failure.status_mut() = wry::http::StatusCode::INTERNAL_SERVER_ERROR;
+        failure
+    })
 }

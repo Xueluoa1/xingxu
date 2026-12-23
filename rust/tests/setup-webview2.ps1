@@ -43,6 +43,23 @@ foreach($kind in 'online','offline'){
     $check=Start-Process -FilePath $hosts[0].FullName -ArgumentList ('--smoke-test --profile "'+$profile+'"') -WorkingDirectory $installed -WindowStyle Hidden -PassThru
     if(!$check.WaitForExit(90000) -or $check.ExitCode -ne 0){throw "Failed app smoke test for $kind"}
     $result=Get-Content -LiteralPath "$profile\smoke.json" -Raw -Encoding utf8|ConvertFrom-Json
+    if(!$result.ok -or $result.errors.Count){throw "Failed default smoke for $kind"}
+    $renderer=$result.windows.island.renderer
+    if($result.windows.bar.renderer -eq 'native'){
+        if(!$result.windows.bar.gpu -or $renderer -ne 'native'){throw "Incomplete native pair for $kind"}
+    }
+    if($renderer -eq 'native'){
+        if(!$result.windows.island.gpu){throw "Missing native GPU renderer for $kind"}
+        $config=Get-Content -Raw -LiteralPath "$PSScriptRoot\..\assets\defaults.json" | ConvertFrom-Json
+        $config.island.renderer='webview'
+        $config.settings|Add-Member -Force NoteProperty barRenderer 'webview'
+        $fallback=(New-Item -ItemType Directory -Path (Join-Path $job "$kind-fallback")).FullName
+        $config|ConvertTo-Json -Depth 60|Set-Content "$fallback\config.json" -Encoding utf8NoBOM
+        $check=Start-Process -FilePath $hosts[0].FullName -ArgumentList ('--smoke-test --profile "'+$fallback+'"') -WorkingDirectory $installed -WindowStyle Hidden -PassThru
+        if(!$check.WaitForExit(90000) -or $check.ExitCode -ne 0){throw "Failed fallback smoke for $kind"}
+        $result=Get-Content -LiteralPath "$fallback\smoke.json" -Raw -Encoding utf8|ConvertFrom-Json
+    }
+    if($result.windows.bar.role -ne 'bar' -or $result.windows.bar.checks.presets -ne 13){throw "Missing WebView taskbar fallback for $kind"}
     if(!$result.ok -or $result.errors.Count -or $result.windows.island.checks.layouts -ne 520){throw "Unexpected smoke result for $kind"}
-    [pscustomobject]@{edition=$kind;msiHash=$expected;matched=$files.Count;runtime=$result.webview2;smoke=$result.ok;layouts=$result.windows.island.checks.layouts;pages=$result.windows.cc.checks.pages.Count}|ConvertTo-Json -Compress
+    [pscustomobject]@{edition=$kind;defaultRenderer=$renderer;msiHash=$expected;matched=$files.Count;runtime=$result.webview2;smoke=$result.ok;layouts=$result.windows.island.checks.layouts;pages=$result.windows.cc.checks.pages.Count}|ConvertTo-Json -Compress
 }

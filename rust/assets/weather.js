@@ -80,13 +80,19 @@ function stationWeather(data,station,nmc){
   if(number(real?.temperature)==null)return null;
   const forecast=nmc?data.predict?.detail:data.daily;
   if(!forecast?.length)return null;
-  const daily=forecast.map(day=>nmc?{date:day.date,high:day.day?.weather?.temperature,low:day.night?.weather?.temperature,dayCode:day.day?.weather?.img,dayText:day.day?.weather?.info,nightCode:day.night?.weather?.img,nightText:day.night?.weather?.info}:day);
+  const daily=forecast.map(day=>nmc?{...day,date:day.date,high:day.day?.weather?.temperature,low:day.night?.weather?.temperature,dayCode:day.day?.weather?.img,dayText:day.day?.weather?.info,nightCode:day.night?.weather?.img,nightText:day.night?.weather?.info}:day);
   const local=new Date(Date.now()+8*3600000),night=local.getUTCHours()<6||local.getUTCHours()>=18;
   const today=daily.find(d=>String(d.date).replaceAll('/','-')===local.toISOString().slice(0,10))||daily[0];
   const forecastNow=night?conditions(today.nightCode,today.nightText):conditions(today.dayCode,today.dayText);
   const now=conditions(real.weatherCode??real.img,real.weatherText??real.info)||forecastNow||{text:'暂无现象',code:null};
   return {city:station.name,source:'cma',lat:number(data.location?.latitude??data.location?.lat??data.station?.latitude??station.lat),lon:number(data.location?.longitude??data.location?.lon??data.station?.longitude??station.lon),utcMinutes:480,astronomy:daily.map(d=>({date:d.date,rise:d.sunrise,set:d.sunset})),...now,temp:number(real.temperature),hum:number(real.humidity),wind:number(wind)==null?null:number(wind)*3.6,
-    days:daily.map(d=>({d:String(d.date).replaceAll('/','-'),...conditions(d.dayCode,d.dayText),max:number(d.high),min:number(d.low)}))};
+    feelsLike:number(real.feelsLike??real.feelst??real.feelstTemperature),pressure:number(real.pressure??real.airpressure),
+    windDir:nmc?data.real?.wind?.direct:real.windDirection,uv:number(real.uv),
+    hourly:(Array.isArray(data.hourly)?data.hourly:Array.isArray(data.hourly?.data)?data.hourly.data:[]).map(h=>({
+        time:h.time??h.forecastTime??h.date,temp:number(h.temperature??h.temp),...conditions(h.weatherCode??h.img,h.weatherText??h.info),
+        precipProb:number(h.precipitationProbability??h.pop),precipMm:number(h.precipitation??h.rainfall)
+    })),
+    days:daily.map(d=>({precipProb:number(d.precipitationProbability??d.pop),precipMm:number(d.precipitation??d.rainfall),d:String(d.date).replaceAll('/','-'),...conditions(d.dayCode,d.dayText),max:number(d.high),min:number(d.low)}))};
 }
 async function cma(get,q){
   let failed=false;
@@ -126,12 +132,21 @@ async function location(get,q){
   }
   return best;
 }
+function meteoHours(h){
+  if(!Array.isArray(h?.time))return [];
+  return h.time.slice(0,180).map((time,i)=>({
+    time,temp:number(h.temperature_2m?.[i]),code:number(h.weather_code?.[i]),
+    precipProb:number(h.precipitation_probability?.[i]),precipMm:number(h.precipitation?.[i])
+  }));
+}
 async function openMeteo(get,q,p){
   if(!p)return {notFound:true};
-  const r=await get('https://api.open-meteo.com/v1/forecast?latitude='+p.latitude+'&longitude='+p.longitude+'&timezone=auto&forecast_days=6&wind_speed_unit=kmh&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset');
+  const r=await get('https://api.open-meteo.com/v1/forecast?latitude='+p.latitude+'&longitude='+p.longitude+'&timezone=auto&forecast_days=7&wind_speed_unit=kmh&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,apparent_temperature,surface_pressure&hourly=temperature_2m,weather_code,precipitation_probability,precipitation&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,uv_index_max');
   const c=r.current,d=r.daily;if(number(c?.temperature_2m)==null||!d?.time)throw Error('预报缺少实况');
   return {source:'openmeteo',lat:p.latitude,lon:p.longitude,utcMinutes:Number.isFinite(r.utc_offset_seconds)?r.utc_offset_seconds/60:null,astronomy:d.time.map((date,i)=>({date,rise:d.sunrise?.[i],set:d.sunset?.[i]})),city:aliases[q.core]&&normalize(p.name)===normalize(aliases[q.core])?q.core:p.name,temp:c.temperature_2m,code:c.weather_code,hum:c.relative_humidity_2m,wind:c.wind_speed_10m,
-    days:d.time.map((date,i)=>({d:date,code:d.weather_code[i],max:d.temperature_2m_max[i],min:d.temperature_2m_min[i]}))};
+    feelsLike:number(c.apparent_temperature),windDir:number(c.wind_direction_10m),pressure:number(c.surface_pressure),uv:number(d.uv_index_max?.[0]),
+    hourly:meteoHours(r.hourly),
+    days:d.time.map((date,i)=>({d:date,precipProb:number(d.precipitation_probability_max?.[i]),precipMm:number(d.precipitation_sum?.[i]),code:d.weather_code[i],max:d.temperature_2m_max[i],min:d.temperature_2m_min[i]}))};
 }
 async function fetchCity(source,city,get){
   const q=cityQuery(city);
@@ -146,8 +161,48 @@ async function fetchCity(source,city,get){
   if(!result.notFound)throw Error('气象站数据暂不可用');
   return result;
 }
+const label=code=>code==null?'—':code===0?'晴':code<=3?'多云':code<=48?'雾':code<=57?'毛毛雨':code<=67?'雨':code<=77?'雪':code<=82?'阵雨':code<=86?'阵雪':'雷雨';
+function forecast(w,now=Date.now()){
+  if(!w||w.err||w.temp==null)return w;
+  const local=new Date(now+(w.utcMinutes??0)*60000).toISOString();
+  const today=local.slice(0,10),clock=local.slice(11,16);
+  const days=(w.days||[]).filter(d=>d.d>=today).slice(0,7).map(d=>({
+    ...d,date:d.d,weekday:'周'+'日一二三四五六'[new Date(d.d+'T00:00Z').getUTCDay()],code:d.code??null,
+    text:d.text||label(d.code),min:number(d.min),max:number(d.max),precipProb:number(d.precipProb),precipMm:number(d.precipMm)
+  }));
+  const hourly=(w.hourly||[]).map(h=>({...h,time:String(h.time||'').replaceAll('/','-').replace(' ','T').slice(0,16)}))
+    .filter(h=>/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(h.time)&&h.time>=local.slice(0,16)&&h.temp!=null)
+    .slice(0,12).map(h=>({...h,code:h.code??null,text:h.text||label(h.code)}));
+  return {...w,days,hourly,text:w.text||label(w.code),feelsLike:number(w.feelsLike),hum:number(w.hum),
+    wind:number(w.wind),windDir:w.windDir??null,uv:number(w.uv),pressure:number(w.pressure),
+    sunrise:w.sunrise??null,sunset:w.sunset??null,isDay:clock>=(w.sunrise||'06:00')&&clock<(w.sunset||'18:00')};
+}
+// Keep in sync with complete_station_hours in native_weather.rs. Use the
+// matched station, never a second city search or the device location.
+async function completeStationHours(w,get,now){
+  if(w?.source!=='cma')return;
+  const {lat,lon}=w;
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||(!lat&&!lon))return;
+  const start=Math.ceil(Math.floor(now/60000)/60)+8;
+  const slots=Array.from({length:12},(_,i)=>new Date((start+i)*3600000).toISOString().slice(0,16));
+  const hours=new Map(w.hourly.map(h=>[h.time,h]));
+  if(slots.slice(0,6).every(t=>hours.has(t)))return;
+  let r;
+  try{
+    r=await get('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&timezone=Asia%2FShanghai&forecast_hours=13&hourly=temperature_2m,weather_code,precipitation_probability,precipitation');
+  }catch{return}
+  if(r?.utc_offset_seconds!==28800)return;
+  for(const h of meteoHours(r.hourly)){
+    if(h.temp==null||!slots.includes(h.time)||hours.has(h.time))continue;
+    hours.set(h.time,{...h,text:label(h.code),source:'openmeteo'});
+  }
+  w.hourly=[...hours.values()].sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0).slice(0,12);
+}
 const {solarDay}=require('./ui/solar');
 module.exports={solarDay,async fetchCity(source,city,get){
-  const w=await fetchCity(source,city,get),sun=solarDay(w);
-  return sun?{...w,...sun}:w;
+  const started=Date.now();
+  const w=await fetchCity(source,city,get),sun=solarDay(w),now=Date.now();
+  const result=forecast(sun?{...w,...sun}:w,now);
+  if(now-started<36000)await completeStationHours(result,get,now);
+  return result;
 }};

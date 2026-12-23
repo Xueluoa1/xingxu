@@ -119,8 +119,56 @@ pub(crate) fn visit_items(v: &mut Value, mut visit: impl FnMut(&mut Value)) {
         }
     }
 }
+type Snapshot=Vec<(PathBuf, u64, std::time::SystemTime)>;
+fn history_stamp(dir:&Path)->io::Result<Snapshot>{
+    let files=match fs::read_dir(dir){
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(vec![]),
+        other=>other?,
+    };
+    if !plain(dir,true){return Err(config::invalid("历史目录无效"))}
+    let mut result=vec![];
+    for file in files {
+        let path=file?.path();
+        if path.extension().is_some_and(|s|s.eq_ignore_ascii_case("json")){
+            if !plain(&path,false){return Err(config::invalid("历史记录无效"))}
+            let meta=path.metadata()?;
+            result.push((path,meta.len(),meta.modified()?));
+        }
+    }
+    result.sort_unstable();
+    Ok(result)
+}
+
+struct Scan {
+    history:Option<Snapshot>,
+    references:HashSet<String>,
+    candidates:Vec<(bool,String,PathBuf,std::time::SystemTime)>,
+}
+impl Scan {
+    // The worker only lists candidates. Deletion is serialized with edits and undo.
+    fn collect(profile:&Path)->Self{
+        let fps=profile.join("fps");
+        let mut names=HashSet::new();
+        let history=history_stamp(&fps).ok().filter(|_|history_refs(&fps,&mut names).is_ok());
+        let mut candidates=vec![];
+        for (folder,icons) in [("img",false),("icons",true)] {
+            let dir=profile.join(folder);
+            if (icons&&history.is_none()) || !plain(profile,true) || !plain(&dir,true){continue}
+            let Ok(entries)=fs::read_dir(dir) else{continue};
+            for entry in entries.flatten(){
+                let name=entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if !managed(&name,icons) || !plain(&entry.path(),false){continue}
+                if let Ok(modified)=entry.metadata().and_then(|m|m.modified()){
+                    candidates.push((icons,name,entry.path(),modified));
+                }
+            }
+        }
+        Self{history,references:names,candidates}
+    }
+}
 #[derive(Default)]
 pub struct Cache {
+    scan: Option<std::thread::JoinHandle<Scan>>,
     pending: HashMap<String, Instant>,
     next: Option<Instant>,
 }
@@ -215,33 +263,30 @@ impl Cache {
         });
     }
     pub fn tick(&mut self, profile: &Path, state: &Value, live_fps: &Value) {
-        if self.next.is_none_or(|t| t > Instant::now()) {
-            return;
+        if self.next.is_none_or(|t| t > Instant::now()) {return}
+        if self.scan.is_none(){
+            let root=profile.to_owned();
+            self.scan=std::thread::Builder::new().name("asset-scan".into())
+                .spawn(move||Scan::collect(&root)).ok();
+            if self.scan.is_none(){self.changed();}
+            return
         }
-        let mut refs = HashSet::new();
-        references(state, &mut refs);
-        references(live_fps, &mut refs);
-        let fps_ok = history_refs(&profile.join("fps"), &mut refs).is_ok();
-        self.pending
-            .retain(|name, t| !refs.contains(name) && t.elapsed() < GRACE);
-        self.next = self.pending.values().min().map(|t| *t + GRACE);
-        for (folder, icons) in [("img", false), ("icons", true)] {
-            let dir = profile.join(folder);
-            if icons && !fps_ok || !plain(profile, true) || !plain(&dir, true) {
-                continue;
-            }
-            let Ok(files) = fs::read_dir(dir) else {
-                continue;
-            };
-            for file in files.flatten() {
-                let name = file.file_name().to_string_lossy().to_ascii_lowercase();
-                if managed(&name, icons)
-                    && !refs.contains(&name)
-                    && !self.pending.contains_key(&name)
-                    && plain(&file.path(), false)
-                {
-                    let _ = fs::remove_file(file.path());
-                }
+        if self.scan.as_ref().is_some_and(|t|t.is_finished()) { self.finish_scan(profile,state,live_fps); }
+    }
+    fn finish_scan(&mut self,profile:&Path,state:&Value,live_fps:&Value){
+        let Some(Ok(scan))=self.scan.take().map(|s|s.join()) else{self.changed();return};
+        let mut refs=scan.references;
+        references(state,&mut refs);
+        references(live_fps,&mut refs);
+        let same=scan.history.is_some() && history_stamp(&profile.join("fps")).ok()==scan.history;
+        self.pending.retain(|name,t|!refs.contains(name)&&t.elapsed()<GRACE);
+        self.next=self.pending.values().min().map(|t|*t+GRACE);
+        if !plain(profile,true){return}
+        for (icon,name,path,modified) in scan.candidates {
+            if (icon&&!same) || refs.contains(&name) || self.pending.contains_key(&name){continue}
+            if path.parent().is_some_and(|p|plain(p,true)) && plain(&path,false)
+                && path.metadata().and_then(|m|m.modified()).ok()==Some(modified){
+                let _=fs::remove_file(path);
             }
         }
     }
@@ -344,6 +389,7 @@ mod tests {
         fs::write(&history, b"invalid json").unwrap();
         cache.next = Some(Instant::now());
         cache.tick(&profile, &state, &Value::Null);
+        cache.finish_scan(&profile, &state, &Value::Null);
         assert!(
             file_icon.exists()
                 && img.join(keep).exists()
@@ -364,10 +410,12 @@ mod tests {
         cache.pending.get_mut(pending).map(|t| *t -= GRACE).unwrap();
         cache.next = Some(Instant::now());
         cache.tick(&profile, &state, &Value::Null);
+        cache.finish_scan(&profile, &state, &Value::Null);
         assert!(file_icon.exists() && !img.join(pending).exists());
         fs::remove_file(history).unwrap();
         cache.next = Some(Instant::now());
         cache.tick(&profile, &state, &Value::Null);
+        cache.finish_scan(&profile, &state, &Value::Null);
         assert!(!file_icon.exists());
         fs::remove_dir_all(profile).unwrap();
     }

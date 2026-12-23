@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <?ifndef ProductCode ?>
-    <?define ProductCode="*" ?>
-  <?endif ?>
-  <Product Id="$(var.ProductCode)" Name="星叙 Rust" Language="2052" Codepage="936" Version="$(var.Version)" Manufacturer="雪落a" UpgradeCode="{C2EA9636-3D07-4D01-A2BB-882800CF7BE1}">
+  <Product Id="*" Name="星叙 Rust" Language="2052" Codepage="936" Version="$(var.Version)" Manufacturer="雪落a" UpgradeCode="{C2EA9636-3D07-4D01-A2BB-882800CF7BE1}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" SummaryCodepage="936"/>
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="no" DowngradeErrorMessage="已安装更新版本的星叙 Rust。"/>
     <Upgrade Id="{C2EA9636-3D07-4D01-A2BB-882800CF7BE1}">
@@ -22,6 +19,7 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder"><Directory Id="Programs" Name="Programs"><Directory Id="INSTALLDIR" Name="XingXu-Rust">
         <Directory Id="ttb" Name="ttb"><Directory Id="art" Name="Assets"/></Directory>
+        <Directory Id="AppAssets" Name="Assets"/>
         <Directory Id="pm" Name="presentmon"/>
       </Directory></Directory></Directory>
       <Directory Id="ProgramMenuFolder"/>
@@ -35,6 +33,11 @@
         <File Id="Readme" Source="$(var.Dist)\使用说明.md"/>
       </Component>
     </DirectoryRef>
+    <DirectoryRef Id="AppAssets"><Component Id="IdentityLogos" Guid="{E4C08AC2-332A-4107-8583-B3FB6009B328}">
+      <File Id="Logo44" Source="$(var.Dist)\Assets\Logo44.png" KeyPath="yes"/>
+      <File Id="Logo50" Source="$(var.Dist)\Assets\Logo50.png"/>
+      <File Id="Logo150" Source="$(var.Dist)\Assets\Logo150.png"/>
+    </Component></DirectoryRef>
     <DirectoryRef Id="ttb"><Component Id="Taskbar" Guid="{4B4E0DE7-DDB4-4038-ACCD-C49172242E29}">
       <File Id="TTBExe" Source="$(var.Dist)\ttb\TranslucentTB.exe" KeyPath="yes"/>
       <File Id="TTBHook" Source="$(var.Dist)\ttb\ExplorerHooks.dll"/><File Id="TTBTap" Source="$(var.Dist)\ttb\ExplorerTAP.dll"/>
@@ -70,7 +73,7 @@
       <Custom Action="MigrateLogin" After="InstallFiles">WIX_UPGRADE_DETECTED AND PRIOR_LOGIN AND NOT Installed</Custom>
     </InstallExecuteSequence>
     <Feature Id="Main" Title="星叙 Rust" Level="1">
-      <ComponentRef Id="Host"/><ComponentRef Id="Taskbar"/><ComponentRef Id="Art"/><ComponentRef Id="Capture"/><ComponentRef Id="Menu"/>
+      <ComponentRef Id="Host"/><ComponentRef Id="IdentityLogos"/><ComponentRef Id="Taskbar"/><ComponentRef Id="Art"/><ComponentRef Id="Capture"/><ComponentRef Id="Menu"/>
     </Feature>
     <Feature Id="DesktopShortcut" Title="桌面快捷方式" Level="2"><ComponentRef Id="DesktopLink"/></Feature>
   </Product>

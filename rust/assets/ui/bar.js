@@ -25,7 +25,7 @@ function render(){
     e.innerHTML=h;
     (w.zone==='left'?ZL:ZR).appendChild(e);
   });
-  curLine=-2;update();reportHit();
+  curLine=-2;syncBarTimers();reportHit();
 }
 // 只在内容变化时写 DOM，避免任务栏挂件每秒重绘闪烁
 const setT=(e,v)=>{if(e&&e.textContent!==v)e.textContent=v};
@@ -59,13 +59,27 @@ const barH=new Array(16).fill(.2);
 function tickBars(){const pl=!!(LIVE.media&&LIVE.media.playing);
   for(let i=0;i<16;i++){const tgt=pl?(.25+Math.random()*.75)*(1-Math.abs(i-6)/16):.12;barH[i]+=(tgt-barH[i])*.5}
   document.querySelectorAll('.bars').forEach(b=>[...b.children].forEach((x,i)=>x.style.height=Math.round(barH[i%16]*100)+'%'))}
+let lyricTimer, dateTimer;
 function lyricFrame(){
-  const active=!LIVE.paused&&!document.hidden&&document.querySelector('.bars')&&LIVE.media?.playing;
-  if(active){onLine();tickBars()}
-  setTimeout(lyricFrame,active?100:850);
+  clearTimeout(lyricTimer);
+  if(LIVE.paused||document.hidden||!document.querySelector('.bars'))return;
+  onLine();
+  tickBars();
+  if(LIVE.media?.playing)lyricTimer=setTimeout(lyricFrame,100);
 }
-lyricFrame();
-setInterval(()=>{if(!document.hidden&&!LIVE.paused)update()},1000);
+function syncBarTimers(){
+  clearTimeout(dateTimer);
+  lyricFrame();
+  if(LIVE.paused||document.hidden)return;
+  update();
+  // No second hand on the bar. Only wake for a visible time/date boundary.
+  const now=new Date();
+  if(document.querySelector('[data-k=twtime]'))
+    dateTimer=setTimeout(syncBarTimers,60000-now.getTime()%60000);
+  else if(document.querySelector('[data-k=twdate]'))
+    dateTimer=setTimeout(syncBarTimers,new Date(now.getFullYear(),now.getMonth(),now.getDate()+1)-now);
+}
+document.addEventListener('visibilitychange',syncBarTimers);
 document.addEventListener('auxclick',ev=>{if(ev.button===1&&ev.target.closest('.tw[data-t=lyric]')){ev.preventDefault();X.media('play');}});
 document.addEventListener('click',async ev=>{
   const e=ev.target.closest('.tw');if(!e)return;const w=S.tbw.find(x=>x.id===e.dataset.id);
@@ -74,12 +88,24 @@ document.addEventListener('click',async ev=>{
     const name=cityOf(w);if(!name){X.send('main','cc','tbw:'+w.id);return;}const line=e.querySelector('[data-k=twcity]');e._weatherUntil=Infinity;line.textContent='正在刷新…';
     try{const result=await X.weatherRefresh(name);if(!e.isConnected)return;
       line.textContent=result?.err||(!result?'刷新失败':'湿度 '+(result.hum??'—')+'%');if(result?.temp!=null)setT(e.querySelector('[data-k=twwx]'),Math.round(result.temp)+'° '+(result.text||wx(result.code).t));
-    }finally{e._weatherUntil=Date.now()+3000;}return;
+    }finally{
+      const until=e._weatherUntil=Date.now()+3000;
+      setTimeout(()=>{if(e.isConnected&&e._weatherUntil===until){e._weatherUntil=0;update();}},3000);
+    }return;
   }
   if(w.type==='lyric'){await X.toggleLyrics();return}
   X.send('main','cc',w.type==='notify'?'home':'tbw:'+w.id);
 });
 document.addEventListener('contextmenu',ev=>{ev.preventDefault();const e=ev.target.closest('.tw');X.send('main','cc',e?'tbw:'+e.dataset.id:'tbw')});
-window.onLive=k=>{if(k==='env'){render();return}if(k==='media'||k==='cover')document.querySelectorAll('.tw[data-t=lyric]').forEach(el=>el.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null,S.on.tb?S.tb.c1:null)));if(k==='lyrics')curLine=-2;update()};
+window.onLive=k=>{if(k==='env'){render();return}if(k==='media'||k==='cover')document.querySelectorAll('.tw[data-t=lyric]').forEach(el=>el.style.setProperty('--hc',lyH(tbLight(),S.on.tb?S.tb.style:null,S.on.tb?S.tb.c1:null)));if(k==='lyrics')curLine=-2;
+  if(k==='pause'){syncBarTimers();return}
+  if(k==='media'||k==='lyrics')lyricFrame();
+  if(k==='sys'){
+    document.querySelectorAll('[data-k=cpu]').forEach(e=>setT(e,Math.round(LIVE.sys.cpu)+'%'));
+    document.querySelectorAll('[data-k=mem]').forEach(e=>setT(e,Math.round(LIVE.sys.mem)+'%'));
+    return;
+  }
+  update();
+};
 X.onState(s=>{S=s;render()});
 render();

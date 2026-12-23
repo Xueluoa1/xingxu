@@ -1,22 +1,45 @@
 param(
-    [Parameter(Mandatory)][string]$Electron,
+    [string]$Electron,
     [string]$OriginalApp=(Join-Path $PSScriptRoot '..\..\app'),
     [string]$Program=(Join-Path $PSScriptRoot '..\dist\星叙.exe'),
-    [ValidateSet('tray','desktop')][string]$Scenario='tray',
+    [ValidateSet('tray','desktop','milestone1','milestone2','milestone3')][string]$Scenario='tray',
     [ValidateSet('Electron','Rust')][string[]]$Engines=@('Electron','Rust'),
-    [int]$Rounds=3
+    [int]$Rounds=3,
+    [switch]$AllExtensions,
+    [ValidateRange(90,600)][int]$SampleSeconds=90,
+    [ValidateRange(5,300)][int]$SettleSeconds=5,
+    [string]$Resume,
+    [switch]$NativeOnly
 )
 $ErrorActionPreference='Stop'
+$Program=(Resolve-Path -LiteralPath $Program).Path
 . (Join-Path $PSScriptRoot 'process-tree.ps1')
+if($AllExtensions -and $Scenario -notin 'milestone2','milestone3'){throw '扩展测试仅支持原生待机场景'}
+if($NativeOnly -and ($Scenario -ne 'milestone3' -or $AllExtensions)){throw '纯原生测试仅用于 milestone3 且不能同时开启扩展'}
+if ($Scenario -in 'milestone1','milestone2','milestone3') {
+    $nativeArgs=@(if($Scenario -ne 'milestone1'){'--native-island'})
+    if($Scenario -eq 'milestone3'){
+        if($Rounds -ne 3){throw 'milestone3 须运行三轮'}
+        $nativeArgs+=@('--native-bar','--sample-seconds',[string]$SampleSeconds,'--settle-seconds',[string]$SettleSeconds)
+        if($Resume){$nativeArgs+=@('--resume',$Resume)}
+        if($NativeOnly){$nativeArgs+='--native-only'}
+    }
+    if($AllExtensions){$nativeArgs+='--all-extensions'}
+    & node (Join-Path $PSScriptRoot 'profile-memory.mjs') --rust-only $Program --engine Rust --idle --cc-cycles @nativeArgs
+    if($LASTEXITCODE){throw '三轮待机采样或红线验收失败，详见上面的实测结果'}
+    return
+}
+if(!$Electron){throw 'Electron 对照测试需要指定 -Electron'}
 $Electron=(Resolve-Path -LiteralPath $Electron).Path
 $OriginalApp=(Resolve-Path -LiteralPath $OriginalApp).Path
-$Program=(Resolve-Path -LiteralPath $Program).Path
+$modules=Join-Path $OriginalApp 'node_modules'
+if(!(Test-Path -LiteralPath (Join-Path $modules 'koffi'))){
+    $modules=Join-Path $PSScriptRoot '..\..\app\node_modules'
+    if(!(Test-Path -LiteralPath (Join-Path $modules 'koffi'))){throw '请先在 app 目录安装依赖'}
+}
 $root=(New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('xingxu-perf-'+[guid]::NewGuid().ToString('N')))).FullName
 $baseline=Join-Path $root 'app'
 Copy-Item -LiteralPath $OriginalApp -Destination $baseline -Recurse
-if(!(Test-Path -LiteralPath (Join-Path $baseline 'node_modules/koffi'))){
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\app\node_modules') -Destination (Join-Path $baseline 'node_modules') -Recurse
-}
 $base=Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot '..\assets\defaults.json') | ConvertFrom-Json
 foreach($key in 'island','widgets','tb','tbw','dlyric','tlyric'){$base.on.$key=$false}
 $base.settings.city=''; $base.settings.fpsRecord=$false; $base.settings.auto=$false
@@ -67,7 +90,7 @@ try{
             [IO.File]::WriteAllText((Join-Path $profile 'config.json'),($base | ConvertTo-Json -Depth 32))
             if($engine -eq 'Electron'){
                 $env:XX_DEBUG='1';$env:XX_UD=$profile;$env:XX_DRIVE=$driver
-                $env:NODE_PATH=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\app\node_modules')).Path
+                $env:NODE_PATH=(Resolve-Path -LiteralPath $modules).Path
                 $app=Start-Process $Electron -ArgumentList ('"'+$baseline+'" --hidden') -WindowStyle Hidden -RedirectStandardError (Join-Path $profile 'stderr.txt') -RedirectStandardOutput (Join-Path $profile 'stdout.txt') -PassThru
             }else{
                 $app=Start-Process $Program -ArgumentList ('--hidden --profile "'+$profile+'"') -WindowStyle Hidden -PassThru

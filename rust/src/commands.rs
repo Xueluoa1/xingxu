@@ -11,9 +11,16 @@ use windows_sys::Win32::UI::{Input::KeyboardAndMouse::ReleaseCapture, WindowsAnd
 impl App {
     pub fn command(&mut self, role: &str, owner: u64, id: u64, cmd: &str, args: &Value) {
         let (a, b, c) = (&args[0], &args[1], &args[2]);
-        let hwnd = self.panes[role].window.0;
+        let Some(hwnd) = self.panes.get(role).filter(|p| p.serial == owner).map(|p| p.window.0) else { return };
+        if role=="weather-worker" && !matches!(cmd,"weatherJson"|"weatherResult"){return}
         if cmd == "island" && role == "cc" && matches!(string(a),"mail-bind"|"mail-test"|"mail-toggle"|"mail-remove") {
             self.mail_command(owner,id,string(a),b);
+            return;
+        }
+        if cmd=="extension" {
+            if self.queue_extension(role,owner,id,string(a),string(b),c){return}
+            let result=self.extension_command(role,string(a),string(b),c);
+            self.reply(role,owner,id,result);
             return;
         }
         let desktop = matches!(role, "desk" | "deskTop" | "cc");
@@ -33,7 +40,7 @@ impl App {
                     if a == "min" {
                         ShowWindow(hwnd, SW_MINIMIZE);
                     } else if a == "close" {
-                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                        self.close_view(hwnd);
                     }
                 }
                 return;
@@ -47,6 +54,10 @@ impl App {
             }
             "quit" if role == "cc" => {
                 self.quit = true;
+                return;
+            }
+            "openUrl" if matches!(role,"desk"|"deskTop") && a=="https://open-meteo.com/" => {
+                native::open("https://open-meteo.com/");
                 return;
             }
             "openUrl" if role == "cc" => {
@@ -64,11 +75,8 @@ impl App {
                 return;
             }
             "seek" => {
-                if let Some(sec) = a.as_f64().filter(|n| n.is_finite() && *n >= 0.) {
-                    let dur = self.services.media["dur"].num(0.);
-                    if dur > 0. && string(b) == self.services.track() {
-                        self.media_action(&format!("seek:{:.3}", sec.min(dur)));
-                    }
+                if let Some(sec) = a.as_f64().and_then(|n| services::seek_target(&self.services.media, n, string(b))) {
+                    self.media_action(&format!("seek:{sec:.3}"));
                 }
                 return;
             }
@@ -101,7 +109,7 @@ impl App {
                         let _ = self.create("cc", string(c));
                     }
                     if role == "deskTop" && ch == "focusFolder" {
-                        self.panes[role].window.focus(true);
+                        if let Some(p) = self.panes.get(role) { p.window.focus(true); }
                     }
                     return;
                 }
@@ -148,10 +156,10 @@ impl App {
                     && self.gesture.is_none()
                     && native::down(native::primary_button())
                 {
-                    let p = &self.panes[role];
+                    let Some(p) = self.panes.get(role) else { return };
                     let origin = (
-                        p.rect.left + (b.num(0.) * p.scale()) as i32,
-                        p.rect.top + (c.num(0.) * p.scale()) as i32,
+                        p.rect.left.saturating_add((b.num(0.) * p.scale()) as i32),
+                        p.rect.top.saturating_add((c.num(0.) * p.scale()) as i32),
                     );
                     self.next += 1;
                     self.gesture = Some(Gesture {
@@ -219,6 +227,10 @@ impl App {
                 self.end_drag(true, Some(accepted), None);
                 return;
             }
+            "importCfg" | "exportCfg" if role=="cc" => {
+                self.start_backup(owner,id,cmd=="exportCfg",a==true);
+                return;
+            }
             "weatherRefresh" => {
                 let city = if string(a).is_empty() {
                     string(&self.state["settings"]["city"])
@@ -262,6 +274,7 @@ impl App {
                             self.services.weather[string(b)] = v.clone();
                             self.broadcast("weather", v);
                         }
+                        if role=="weather-worker" { self.expire_weather(false); }
                         for (r, s, id) in job.listeners {
                             self.reply(&r, s, id, if valid { v.clone() } else { Value::Null });
                         }
@@ -271,9 +284,10 @@ impl App {
             }
             _ => {}
         }
-        let old = self.state.clone();
+        let read_only=matches!(cmd,"syncState"|"saveImage"|"pickFolderContent"|"pickLink"|"iconFor"|"open"|"reveal"|
+            "lyricBind"|"lyricNext"|"fpsAction"|"ccPage"|"tbHeal"|"weatherJson");
+        let old = if read_only {Value::Null} else {self.state.clone()};
         let mut except = "";
-        let mut imported_lyrics = None;
         let mut new_undo = None;
         let mut redeemed = None;
         let value = match cmd {
@@ -290,6 +304,10 @@ impl App {
                     json!(false)
                 }
             }
+            "syncState" if desktop => {
+                self.send(role,"state",config::view(&self.state,role));
+                return;
+            }
             "setState" if desktop => {
                 let merged = if c.is_object() {
                     config::merge(c, a, &self.state)
@@ -298,15 +316,17 @@ impl App {
                 };
                 let reconciled = merged != *a;
                 if let Ok(mut s) = config::migrate(merged, self.width()) {
-                    for w in s["widgets"].as_array_mut().unwrap() {
-                        if let Some(prev) = list(&self.state["widgets"])
-                            .iter()
-                            .find(|p| p["id"] == w["id"])
-                        {
+                    let mut previous=std::collections::HashMap::new();
+                    for w in list(&self.state["widgets"]) {
+                        if let Some(k)=w["id"].as_str(){previous.entry(k).or_insert(w);}
+                    }
+                    for w in s["widgets"].as_array_mut().into_iter().flatten() {
+                        if let Some(prev)=w["id"].as_str().and_then(|k|previous.get(k)) {
                             w["x"] = prev["x"].clone();
                             w["y"] = prev["y"].clone();
                         }
                     }
+                    s["extensions"]=self.state["extensions"].clone();
                     s["island"] = self.state["island"].clone();
                     s["on"]["island"] = self.state["on"]["island"].clone();
                     if role == "cc" && b == true {
@@ -329,8 +349,8 @@ impl App {
             {
                 if let Some(w) = self.state["widgets"]
                     .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
+                    .into_iter()
+                    .flatten()
                     .find(|w| w["id"] == a["id"] && w["lock"] != true)
                 {
                     if a["x"].is_number() && a["y"].is_number() {
@@ -354,7 +374,7 @@ impl App {
                     }
                     self.state["island"] = i;
                     self.state["on"]["island"] = json!(true);
-                } else if self.state["island"].get(k).is_some()
+                } else if !crate::widgets::alert_key(k) && self.state["island"].get(k).is_some()
                     && !matches!(k, "timer" | "shelf" | "mailboxes" | "customStickers")
                 {
                     let mut s = self.state.clone();
@@ -413,7 +433,7 @@ impl App {
             "pickFolderContent"
                 if role == "deskTop"
                     && a.is_string()
-                    && self.panes[role].hit["folder"] == *a
+                    && self.panes.get(role).is_some_and(|p| p.hit["folder"] == *a)
                     && matches!(string(b), "cover" | "files") =>
             {
                 let paths = native::pick(hwnd, false, b == "files", string(b));
@@ -439,38 +459,6 @@ impl App {
                 }
             }
             "open" | "reveal" => self.open_target(role, string(a), cmd == "reveal"),
-            "importCfg" if role == "cc" => {
-                if let Some(p) = native::pick(hwnd, false, false, "config").first() {
-                    match config::import(p, self.width(), &self.profile, self.isolated, hwnd) {
-                        Ok((mut s, lyrics)) => {
-                            imported_lyrics = Some(lyrics);
-                            if crate::mailbox::import_config(&mut s, &self.state["island"]["mailboxes"]).is_err() {
-                                self.send(role, "relay:feedback", json!("邮箱配置无效，原绑定已保留"));
-                                self.reply(role, owner, id, json!(false));
-                                return;
-                            }
-                            self.assets.refresh(&self.profile,&mut s);
-                            self.state = s;
-                            json!(true)
-                        }
-                        Err(e) => {
-                            self.send(role, "relay:feedback", json!(format!("配置未导入，{e}")));
-                            json!(false)
-                        }
-                    }
-                } else { Value::Null }
-            }
-            "exportCfg" if role == "cc" => {
-                if let Some(p) = native::pick(hwnd, true, false, "config").first() {
-                    match config::export(p, &self.profile, &self.state, a == true) {
-                        Ok(()) => json!(true),
-                        Err(e) => {
-                            self.send(role, "relay:feedback", json!(format!("备份未保存，{e}")));
-                            json!(false)
-                        }
-                    }
-                } else { Value::Null }
-            }
             "resetCfg" if role == "cc" => {
                 self.state = config::defaults(self.width());
                 json!(true)
@@ -527,19 +515,15 @@ impl App {
             }
             _ => json!(false),
         };
-        let replacing = matches!(cmd,"importCfg"|"resetCfg") && role=="cc" && value==true;
-        if !self.commit(old, except, replacing) {
+        let replacing = cmd=="resetCfg" && role=="cc" && value==true;
+        if replacing{crate::widgets::reset_consent(&mut self.state);}
+        if !read_only && !self.commit(old, except, replacing) {
             self.reply(role, owner, id, json!(false));
             return;
         }
         if replacing {
             self.undo.clear();
             self.services.mail.finish_import(&self.state["island"]["mailboxes"]);
-            if let Some(lyrics) = imported_lyrics {
-                if let Err(e) = lyrics.install(&self.profile) {
-                    self.send(role,"relay:feedback",json!(format!("配置已恢复，部分歌词未能恢复，{e}")));
-                }
-            }
         }
         if let Some((key, u)) = new_undo { self.undo.insert(key, u); }
         if let Some(key) = redeemed { self.undo.remove(&key); }
@@ -568,9 +552,14 @@ impl App {
     }
     fn island_action(&mut self, role: &str, cmd: &str, arg: &Value) -> Value {
         let island = role == "island";
+        let Some(pane) = self.panes.get(role) else { return json!(false) };
         match cmd {
             "status" if role == "cc" => return self.mailbox_status(),
             "status" => return self.services.peripherals.clone(),
+            "copy-translation" if island=>{
+                let tr=self.services.extensions.translation(&self.state);
+                return json!(self.services.clips.copy_private(self.controller.0,string(&tr["text"])));
+            }
             "copy-code" if island => return json!(self.copy_mail_code(arg)),
             "clips-clear" if !island || self.tab == "clipboard" => {
                 let r = self.services.clips.clear_system(self.controller.0);
@@ -590,13 +579,27 @@ impl App {
             }
             "panel-tab" if island => self.tab = string(arg).into(),
             "refresh" | "monitor" | "panel" => return json!(self.device_action(cmd)),
+            "extension-read"|"extension-open" if island => {
+                if self.services.notice["id"]==*arg && !arg.is_null(){
+                    let card=self.services.notice.clone();
+                    if card["kind"]=="bilibili"{self.queue_extension("island",0,0,"bilibili",if cmd=="extension-read"{"read"}else{"open"},&card["messageId"]);}
+                    if card["kind"]=="notify" && cmd=="extension-open" {
+                        self.extension_command("island","notify","open",&card["aumid"]);
+                    }
+                    self.notice_action("notice-open",arg);
+                    self.notice_action("panel-closed",&Value::Null);
+                }
+            }
             "notice-hover" | "notice-open" if island => self.notice_action(cmd,arg),
-            "panel-closed" if island => {self.tab.clear();self.notice_action(cmd,arg);},
-            "focus" if island => self.panes[role].window.focus(arg == true),
+            "panel-closed" if island => {
+                self.tab.clear();self.notice_action(cmd,arg);
+                if self.island_detail.take().is_some(){let _=self.sync("");}
+            },
+            "focus" if island => pane.window.focus(arg == true),
             "shelf-add" if island => {
                 let paths = list(arg)
                     .iter()
-                    .filter(|v| self.panes[role].grants.contains(&config::key(string(v))))
+                    .filter(|v| pane.grants.contains(&config::key(string(v))))
                     .cloned()
                     .collect::<Vec<_>>();
                 return edit::add(&mut self.state, &paths);
@@ -608,7 +611,7 @@ impl App {
             "menu" if island => {
                 let settings = &self.state["island"];
                 let action = match native::island_menu(
-                    self.panes[role].window.0,
+                    pane.window.0,
                     arg.is_string(),
                     string(&settings["form"]),
                     string(&settings["style"]),
@@ -642,7 +645,8 @@ impl App {
                 self.state["island"]["compact"] = arg.clone();
             }
             "todo-add" if (island || role == "cc") && !string(arg).trim().is_empty() => {
-                self.state["todos"].as_array_mut().unwrap().insert(0,json!({"id":format!("t{}-{}",config::now(),self.next),"t":string(arg).trim().chars().take(256).collect::<String>(),"d":false}));
+                let Some(todos) = self.state["todos"].as_array_mut() else { return json!(false) };
+                todos.insert(0,json!({"id":format!("t{}-{}",config::now(),self.next),"t":string(arg).trim().chars().take(256).collect::<String>(),"d":false}));
                 self.next += 1;
             }
             "todo-toggle" if island || role == "cc" => {
@@ -679,7 +683,7 @@ impl App {
             }),
             "coach-skip" => return json!(self.finish_coach(false)),
             "sticker-import" if !island => {
-                let files = native::pick(self.panes[role].window.0, false, true, "sticker");
+                let files = native::pick(pane.window.0, false, true, "sticker");
                 if files.is_empty() { return json!(""); }
                 let (mut count, mut failed) = (0, 0);
                 for p in &files {
@@ -688,9 +692,10 @@ impl App {
                     }
                     match crate::sticker::import(&self.profile, p) {
                         Ok(item) => {
+                            let Some(items) = self.state["island"]["customStickers"].as_array_mut() else { return json!("贴纸列表无效") };
+                            items.push(item.clone());
                             self.assets.protect(string(&item["src"]));
                             self.state["island"]["sticker"] = item["id"].clone();
-                            self.state["island"]["customStickers"].as_array_mut().unwrap().push(item);
                             count += 1;
                         }
                         Err(_) => failed += 1,
@@ -702,10 +707,9 @@ impl App {
                 return json!(message);
             }
             "sticker-remove" if !island => {
-                self.state["island"]["customStickers"]
-                    .as_array_mut()
-                    .unwrap()
-                    .retain(|x| x["id"] != *arg);
+                if let Some(items) = self.state["island"]["customStickers"].as_array_mut() {
+                    items.retain(|x| x["id"] != *arg);
+                }
                 if self.state["island"]["sticker"] == *arg {
                     self.state["island"]["sticker"] = json!("none");
                 }

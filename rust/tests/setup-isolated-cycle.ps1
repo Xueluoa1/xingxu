@@ -39,7 +39,7 @@ function Get-TestPayload([string]$image){
 $online=Get-TestPayload $OnlineImage
 $offline=Get-TestPayload $OfflineImage
 $refs=@(Get-ChildItem -LiteralPath $online -File -Recurse)
-if($refs.Count -ne 17){throw 'Expected 17 files'}
+if($refs.Count -ne 20){throw 'Expected 20 files including the three application logos'}
 function Test-Payload([string]$dir) {
     foreach($f in $refs){
         $p=Join-Path $dir $f.FullName.Substring($online.Length+1)
@@ -62,13 +62,13 @@ try {
     Invoke-TestMsi 'install' ('/i "'+$msi+'" INSTALLDIR="'+$installDir+'" ADDLOCAL=Main')
     if($wi.ProductState($code) -ne 5){throw 'Not registered'}
     Test-Payload $installDir
-    Write-Output '17/17 verified after clean install'
+    Write-Output "$($refs.Count) files verified after clean install"
     $missing=Join-Path $installDir 'WebView2Loader.dll'
     if(!(Test-Path -LiteralPath $missing -PathType Leaf) -or [IO.Path]::GetFullPath($missing) -ne "$job\星叙 隔离安装\WebView2Loader.dll"){throw 'Wrong repair target'}
     [IO.File]::Move($missing,"$job\test-loader.dll")
     Invoke-TestMsi 'repair' ('/i "'+$msi+'" REINSTALL=ALL REINSTALLMODE=vomus')
     Test-Payload $installDir
-    Write-Output '17/17 verified after restoring missing loader'
+    Write-Output "$($refs.Count) files verified after restoring missing loader"
 } finally {
     if($wi.ProductState($code) -eq 5){Invoke-TestMsi 'uninstall' ('/x '+$code)}
 }

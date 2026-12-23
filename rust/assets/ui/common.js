@@ -6,6 +6,11 @@ const PRESET_AC={classic:'#6c5ce7',neu:'#7c83db',glass:'#a99bff',glass2:'#3fbf7f
 const PRESET_R={classic:14,neu:26,glass:18,glass2:18,amber:18,dark:14,gold:14,aurora:12,jade:16,sand:20,minimal:22,mono:10,liquid:22};
 const FONTS=['Microsoft YaHei UI','SimSun','KaiTi','FangSong','Segoe UI','Consolas'];
 const WTYPES={
+  translate:{n:'划词翻译',ic:'\uE8C1',c:'#408cd9',d:'选词或输入文本，查看翻译历史',w:364,h:316},
+  ai_quota:{n:'AI 额度',ic:'\uE9D9',c:'#976ad4',d:'查询余额与剩余额度',w:350,h:286},
+  bilibili:{n:'哔哩哔哩',ic:'\uE714',c:'#ed76a5',d:'查看未读消息和每日登录',w:350,h:280},
+  privacy:{n:'隐私传感器',ic:'\uE72E',c:'#169873',d:'查看摄像头、麦克风和定位占用',w:340,h:198},
+  notify:{n:'系统通知',ic:'\uEA8F',c:'#557cca',d:'按应用汇总 Windows 通知',w:350,h:270},
   clock:{n:'时间与日期',ic:'',c:'#6c5ce7',d:'当前时间、日期、星期',w:300,h:140},
   weather:{n:'天气',ic:'',c:'#f0a030',d:'当前天气与未来 5 天趋势，城市可在设置中修改',w:300,h:180},
   sys:{n:'系统状态',ic:'',c:'#2fbf8f',d:'CPU、内存、磁盘、网络实时占用',w:300,h:190},
@@ -153,6 +158,7 @@ function curLyricIndex(){const t=mediaPos()+(S.ly.offset||0);let i=-1;for(let k=
 X.onMedia(m=>{LIVE.media=m;if(!m?.thumbUrl)clearCoverColor();window.onLive&&onLive('media')});
 X.onLyrics(l=>{LIVE.lyr=l;LIVE.lines=parseLrc(l.lrc,l.tr);window.onLive&&onLive('lyrics')});
 X.onSys(s=>{LIVE.sys=s;window.onLive&&onLive('sys')});
+X.onWeatherDrop?.(keys=>{for(const key of keys)delete LIVE.wx[key]});
 X.onWeather(w=>{if(w)LIVE.wx[w.q]=w;else LIVE.wx=Object.create(null);window.onLive&&onLive('weather')});
 X.onFps(f=>{LIVE.fps=f;window.onLive?.('fps')});
 X.onPause(p=>{LIVE.paused=p;window.onLive&&onLive('pause')});

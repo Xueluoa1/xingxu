@@ -14,7 +14,7 @@ use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
 const MIB: usize = 1024 * 1024;
 const MAX_ARCHIVE: usize = 256 * MIB;
-const MAX_CONFIG: usize = 64 * MIB;
+use super::MAX_CONFIG;
 const MAX_IMG: usize = 32 * MIB;
 const MAX_LRC: usize = 2 * MIB;
 const REFERENCE: &str = "xingxu-asset:";
@@ -198,6 +198,7 @@ fn decode(encoded: &Value, hash: &str, limit: usize) -> io::Result<Vec<u8>> {
 pub fn export(path: &Path, profile: &Path, state: &Value, full: bool) -> io::Result<()> {
     let mut s = state.clone();
     crate::mailbox::export_config(&mut s);
+    super::public_config(&s)?;
     asset_cache::export(profile, &mut s);
     let mut used = serde_json::to_vec_pretty(&s)?.len();
     if used > MAX_CONFIG {
@@ -344,13 +345,21 @@ fn unpack(bundle: &Value, profile: &Path, state: &mut Value) -> io::Result<Impor
     Ok(pending)
 }
 
-pub fn import(
-    path: &Path,
-    width: i32,
-    profile: &Path,
-    isolated: bool,
-    hwnd: HWND,
-) -> io::Result<(Value, ImportedLyrics)> {
+pub struct PendingImport {
+    source: Value,
+    state: Value,
+    full: bool,
+    summary: Option<String>,
+}
+
+#[cfg(test)]
+fn import(path:&Path, width:i32, profile:&Path, isolated:bool, hwnd:HWND)->io::Result<(Value, ImportedLyrics)> {
+    let plan=read_import(path,width)?;
+    plan.confirm(hwnd)?;
+    plan.extract(profile,isolated)
+}
+
+pub fn read_import(path:&Path, width:i32)->io::Result<PendingImport>{
     let size = fs::metadata(path)?.len() as usize;
     if size > MAX_ARCHIVE {
         return Err(invalid("备份文件超过 256 MiB"));
@@ -372,8 +381,13 @@ pub fn import(
         source.take()
     };
     let mut repairs = Repairs::default();
-    let mut state = migrate_checked(config, width, &mut repairs)?;
-    if let Some(summary) = repairs.summary() {
+    let state = migrate_checked(config, width, &mut repairs)?;
+    Ok(PendingImport{source,state,full,summary:repairs.summary()})
+}
+
+impl PendingImport {
+    pub fn confirm(&self,hwnd:HWND)->io::Result<()> {
+    if let Some(summary) = self.summary.as_deref() {
         if hwnd.is_null() {
             return Err(invalid(&summary));
         }
@@ -389,6 +403,10 @@ pub fn import(
             return Err(io::Error::new(io::ErrorKind::Interrupted, "已取消导入"));
         }
     }
+        Ok(())
+    }
+    pub fn extract(self,profile:&Path,isolated:bool)->io::Result<(Value,ImportedLyrics)> {
+    let Self{source,mut state,full,..}=self;
     let lyrics = if full {
         unpack(&source, profile, &mut state)?
     } else {
@@ -403,6 +421,7 @@ pub fn import(
         return Err(invalid("导入后的配置超过 64 MiB"));
     }
     Ok((state, lyrics))
+    }
 }
 
 #[cfg(test)]

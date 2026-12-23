@@ -232,7 +232,7 @@ pub fn search(
     if song_name.is_empty() {
         return result;
     }
-    let mut query = Url::parse("https://music.163.com/api/search/get/web").unwrap();
+    let Ok(mut query) = Url::parse("https://music.163.com/api/search/get/web") else { return result };
     query
         .query_pairs_mut()
         .append_pair("type", "1")
@@ -276,7 +276,7 @@ pub fn search(
         }
     }
     if result.is_empty() {
-        let mut url = Url::parse("https://lrclib.net/api/search").unwrap();
+        let Ok(mut url) = Url::parse("https://lrclib.net/api/search") else { return result };
         url.query_pairs_mut()
             .append_pair("track_name", title)
             .append_pair("artist_name", artist);

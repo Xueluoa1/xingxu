@@ -110,9 +110,9 @@ fn config_and_legacy_credentials_roundtrip() {
     migrate_legacy_secrets(&current.0, &legacy.0, &wrong);
     assert!(!current.0.join("mail-otp-mb_a00.dpapi").exists());
     let b_cipher = fs::read(current.0.join("mail-otp-mb_b00.dpapi")).unwrap();
-    assert_eq!(vault::read(&current.0,"mb_b00",&Endpoint::parse(&b).unwrap()).unwrap(),"two-test-code");
+    assert_eq!(vault::read(&current.0,"mb_b00",&Endpoint::parse(&b).unwrap()).unwrap().0,"two-test-code");
     migrate_legacy_secrets(&current.0, &legacy.0, &accounts);
-    assert_eq!(vault::read(&current.0,"mb_a00",&Endpoint::parse(&a).unwrap()).unwrap(),"one-test-code");
+    assert_eq!(vault::read(&current.0,"mb_a00",&Endpoint::parse(&a).unwrap()).unwrap().0,"one-test-code");
     assert_eq!(fs::read(current.0.join("mail-otp-mb_b00.dpapi")).unwrap(),b_cipher);
     assert_eq!(fs::read(legacy.0.join("mail-secrets.json")).unwrap(),before);
     cfg["island"]["mailboxes"]=wrong.clone();
@@ -143,7 +143,7 @@ fn vault_identity_rebinding_prune_and_metadata() {
     let sealed = vault::protect("mb_0001", &ep, secret).unwrap();
     vault::save(&profile.0, "mb_0001", &sealed).unwrap();
     assert!(!sealed.windows(secret.len()).any(|p| p == secret.as_bytes()));
-    assert_eq!(vault::read(&profile.0, "mb_0001", &ep), Ok(secret.into()));
+    assert_eq!(vault::read(&profile.0, "mb_0001", &ep).unwrap().0, secret);
     for altered in [
         json!({"email":ep.email,"host":"imap.attacker.test"}),
         json!({"email":ep.email,"port":994}),

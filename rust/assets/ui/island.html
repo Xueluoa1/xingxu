@@ -14,7 +14,7 @@
 <button id="capCycle" hidden type="button" title="点击切换下一项信息" aria-label="切换下一项信息"></button>
 <div id="drawer" hidden>
 <div id="deck" hidden>
-<header><span id="deckLabel"></span><button id="dockLink" hidden></button></header>
+<header><span id="deckLabel"></span><button data-quota-tab hidden>AI 额度</button><button id="dockLink" hidden></button></header>
 <article data-page="music">
 <div class="record"><img id="recordCover" alt="" hidden></div><div class="deck-copy"><h2 id="deckSong"></h2><small id="deckArtist"></small><p id="deckLyric"></p><small id="deckTrans"></small></div>
 <div class="card-foot"><small id="deckTime"></small><div class="deck-controls"><button data-media="prev" aria-label="上一首">◂</button><button data-media="play" id="deckPlay" aria-label="播放或暂停">Ⅱ</button><button data-media="next" aria-label="下一首">▸</button><button id="deckVolume" aria-label="系统音量"><i class="i">&#xE767;</i></button></div></div>
@@ -28,7 +28,7 @@
 <article data-page="clipboard" hidden></article>
 <div id="petArt"></div><div id="deckDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><b></b></div>
 </div>
-<nav aria-label="功能分页"><i id="navPill" aria-hidden="true"></i><button data-tab="music">♪ 实况</button><button data-tab="shelf">▱ 中转 <span id="count"></span></button><button data-tab="clipboard">📋 剪贴</button><button data-tab="devices">ϟ 外设</button><button data-tab="focus">✓ 专注</button><button id="fold" title="收起" aria-label="收起">×</button></nav>
+<nav aria-label="功能分页"><i id="navPill" aria-hidden="true"></i><button data-tab="music">♪ 实况</button><button data-tab="shelf">▱ 中转 <span id="count"></span></button><button data-tab="clipboard">📋 剪贴</button><button data-tab="devices">ϟ 外设</button><button data-tab="focus">✓ 专注</button><button data-quota-tab hidden>AI 额度</button><button id="fold" title="收起" aria-label="收起">×</button></nav>
 <div id="workPages"><section id="music" class="split">
 <div class="bento player" data-compact="music"><button class="player-pick" aria-label="收起后显示音乐" title="收起后显示音乐"></button><div class="track"><span id="album"></span><div><b id="song"></b><small id="artist"></small></div></div><div class="ly-block"><p id="line"></p><small id="translation"></small></div>
 <progress data-seek id="position" max="1" value="0" aria-label="播放进度"></progress><div class="playerFoot"><small id="times"></small><div class="controls"><button id="volume" aria-label="系统音量，点击静音，滚轮调节" title="系统音量"><i class="i">&#xE767;</i></button><button data-media="prev" title="上一首"><i class="i">&#xE892;</i></button><button data-media="play" id="play"></button><button data-media="next" title="下一首"><i class="i">&#xE893;</i></button></div></div></div>

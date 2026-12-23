@@ -168,6 +168,7 @@ impl Clips {
         }
     }
     pub fn changed(&mut self, now: Instant) {
+        if crate::widgets::translate::temporary_copy(){self.seq=Some(unsafe{GetClipboardSequenceNumber()});self.pending=None;return;}
         if self.listener.is_some() {
             self.pending = Some((now + Duration::from_millis(80), false));
         }
@@ -213,9 +214,11 @@ impl Clips {
         if !(4..=8).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return false;
         }
-        let Some(lock) = Open::new(owner) else {
-            return false;
-        };
+        self.copy_private(owner,code)
+    }
+    pub fn copy_private(&mut self,owner:HWND,code:&str)->bool{
+        if code.is_empty()||code.len()>131072||code.contains('\0'){return false}
+        let Some(lock)=Open::new(owner)else{return false};
         let data = wide(code)
             .into_iter()
             .flat_map(u16::to_le_bytes)
@@ -277,6 +280,7 @@ impl Clips {
         false
     }
     pub fn capture(&mut self, owner: HWND, enabled: bool) -> Option<String> {
+        if crate::widgets::translate::temporary_copy(){self.seq=Some(unsafe{GetClipboardSequenceNumber()});self.pending=None;return None;}
         if !enabled {
             if self.seq.is_some() {
                 self.clear()
@@ -361,8 +365,11 @@ impl Clips {
         if self.running.is_some() || !self.waiting.front().is_some_and(|s| s.image.is_some()) {
             return;
         }
-        let mut sample = self.waiting.pop_front().unwrap();
-        let image = sample.image.take().unwrap();
+        let Some(mut sample) = self.waiting.pop_front() else { return };
+        let Some(image) = sample.image.take() else {
+            self.waiting.push_front(sample);
+            return;
+        };
         let dir = self.dir.clone();
         let at = sample.at;
         match std::thread::Builder::new()
@@ -420,8 +427,7 @@ impl Clips {
             self.images.retain(|v| v["id"] != row["id"]);
             self.images.insert(0, row);
             if self.images.len() > 12 {
-                let old = self.images.pop().unwrap();
-                self.unlink(&old);
+                if let Some(old) = self.images.pop() { self.unlink(&old); }
             }
         }
         let seq = sample.seq;
@@ -697,9 +703,10 @@ mod tests {
             ));
             let mut station = CreateWindowStationW(name.as_ptr(), 1, GENERIC_ALL, ptr::null());
             if station.is_null() {
+                let named = std::io::Error::last_os_error();
                 station = CreateWindowStationW(ptr::null(), 1, GENERIC_ALL, ptr::null());
+                assert!(!station.is_null(), "private station: {named}, unnamed: {}", std::io::Error::last_os_error());
             }
-            assert!(!station.is_null(), "{}", std::io::Error::last_os_error());
             assert_ne!(station, old);
             assert_ne!(SetProcessWindowStation(station), 0);
             let desk = CreateDesktopW(

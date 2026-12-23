@@ -120,7 +120,8 @@ impl Records {
         if self.dir.try_exists()? {
             for id in ids(&self.folder("fps")?)? {
                 if let Some(mut row) = self.detail(&id) {
-                    row.as_object_mut().unwrap().remove("points");
+                    let Some(fields) = row.as_object_mut() else { continue };
+                    fields.remove("points");
                     rows.push(row);
                 }
             }
@@ -136,8 +137,8 @@ impl Records {
         }
         self.summaries
             .borrow()
-            .as_ref()
-            .unwrap()
+            .as_deref()
+            .unwrap_or_default()
             .iter()
             .take(KEEP)
             .cloned()
@@ -146,7 +147,8 @@ impl Records {
 
     fn insert(&self, mut row: Value) {
         if let Some(rows) = self.summaries.borrow_mut().as_mut() {
-            row.as_object_mut().unwrap().remove("points");
+            let Some(fields) = row.as_object_mut() else { return };
+            fields.remove("points");
             rows.retain(|r| r["id"] != row["id"]);
             rows.insert(0, row);
             rows.sort_by_key(|v| std::cmp::Reverse(v["end"].as_u64().unwrap_or(0)));
@@ -156,9 +158,10 @@ impl Records {
     fn trim(&self) -> io::Result<()> {
         self.ensure_index()?;
         let mut index = self.summaries.borrow_mut();
-        let rows = index.as_mut().unwrap();
+        let rows = index.as_mut().ok_or_else(|| config::invalid("无法读取帧率索引"))?;
         while rows.len() > KEEP {
-            let id = rows.last().unwrap()["id"].as_str().unwrap();
+            let id = rows.last().and_then(|r| r["id"].as_str()).filter(|s| key(s))
+                .ok_or_else(|| config::invalid("帧率记录编号无效"))?;
             match fs::remove_file(self.dir.join(format!("{id}.json"))) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 result => result?,
@@ -173,9 +176,10 @@ impl Records {
         self.ensure_index()?;
         // Read every selected file first, before deleting any of them.
         let mut selected = Vec::new();
-        for row in self.summaries.borrow().as_ref().unwrap() {
+        for row in self.summaries.borrow().as_deref().ok_or_else(|| config::invalid("无法读取帧率索引"))? {
             if id.is_null() || *id == row["id"] {
-                let key = row["id"].as_str().unwrap();
+                let key = row["id"].as_str().filter(|s| key(s))
+                    .ok_or_else(|| config::invalid("帧率记录编号无效"))?;
                 selected.push((key.to_owned(), load(&self.dir.join(format!("{key}.json")))?));
             }
         }
@@ -191,7 +195,7 @@ impl Records {
             self.summaries
                 .borrow_mut()
                 .as_mut()
-                .unwrap()
+                .ok_or_else(|| config::invalid("无法读取帧率索引"))?
                 .retain(|r| r["id"] != id);
             removed.push((id, data));
         }
@@ -212,9 +216,10 @@ impl Records {
     }
 
     pub(super) fn save(&mut self, id: &str, row: Value) {
+        let Ok(bytes) = serde_json::to_vec(&row) else { return };
         self.pending.push(Pending {
             id: id.to_owned(),
-            bytes: Some(serde_json::to_vec(&row).unwrap()),
+            bytes: Some(bytes),
         });
         self.retry();
     }

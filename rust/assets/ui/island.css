@@ -48,6 +48,25 @@ button:disabled{opacity:.45;cursor:default}
 #timerChip,.tag{flex:none;border-radius:999px;padding:2px 5px;color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent);font-size:10px;font-weight:650}
 #timerChip{height:20px;line-height:16px}
 [data-mode=system] #first{color:var(--ac)}
+.is-quota-icon{position:relative;display:grid;place-items:center;width:30px;height:30px;flex:none}
+#badge .is-quota-icon img{width:16px;height:16px;object-fit:contain;background:#fff}
+.is-quota-icon i{position:absolute;inset:0;border-radius:50%;background:conic-gradient(currentColor var(--remaining),color-mix(in srgb,currentColor 23%,transparent) 0);mask:radial-gradient(closest-side,transparent calc(100% - 2.5px),black calc(100% - 1.6px))}
+.is-quota-icon i.q-week{inset:3.4px}
+#island .q-five{color:#68e2bd}
+#island .q-week{color:#b29aff}
+#island[data-tone=light] .q-five{color:#00755e}
+#island[data-tone=light] .q-week{color:#6544b7}
+#island #badge:has(.is-quota-icon){gap:34px;padding-right:28px;flex:none}
+#island.side #badge:has(.is-quota-icon){flex-direction:column;gap:4px;padding:0 0 25px}
+#island .is-quota-icon:not(:has(i)){border:2px solid #8994a450;border-radius:50%}
+#island #drawer:has(#quotaPanel)>:not(#quotaPanel){display:none}
+#quotaPanel{position:absolute;inset:9px 14px;display:flex;flex-direction:column;color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
+#quotaPanel img{width:16px;height:16px;object-fit:contain;border-radius:50%;background:white}
+.quota-line{display:grid;grid-template-columns:minmax(0,1fr) 20% 20% 28px;align-items:center;text-align:center;min-height:34px;padding:0 6px}
+.quota-line strong{display:flex;align-items:center;gap:10px;padding-left:5px;overflow:hidden;white-space:nowrap}
+.quota-list{overflow:auto;display:flex;flex-direction:column;gap:4px;flex:1;scrollbar-width:thin}
+.quota-list .quota-line{border-radius:12px;background:color-mix(in srgb,currentColor 6%,transparent);flex:1;min-height:36px}
+
 #island.side[data-state=collapsed] #cap{flex-direction:column;padding:8px 2px;gap:5px}
 .side[data-state=collapsed] #first,.side[data-state=collapsed] #second{white-space:normal;overflow-wrap:anywhere;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #island[data-state=hud] #cap{justify-content:flex-start;display:grid;grid-template-columns:36px 1fr;grid-template-rows:1fr 1fr;gap:0 8px;padding:7px 18px;text-align:left}
@@ -235,3 +254,18 @@ footer{gap:6px}footer small{flex:1}footer button{padding:0 6px;height:18px;font-
 #second:has(.copy-hint){display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 .otp-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .copy-hint{flex:none;color:var(--ac)}
+
+#island #capInner:has(.quota-inline) #badge{padding:0}
+#island #capInner:has(.quota-inline) #second{display:block;flex:none}
+#island #capInner:has(.quota-inline) #first{font-size:12px}
+#island.side #capInner:has(.quota-inline) #first{display:none}
+#island.side #capInner:has(.quota-inline){gap:3px;padding-bottom:20px}
+.quota-inline{display:flex;align-items:center;gap:5px;font-weight:650;font-size:11px;color:var(--ink)}
+.side .quota-inline{flex-direction:column;gap:1px;line-height:14px}
+#island nav:has([data-quota-tab]:not([hidden])) button{padding-inline:4px;white-space:nowrap}
+#island.side nav:has([data-quota-tab]:not([hidden])) button{padding-inline:2px}
+#deck [data-quota-tab]{font-size:11px;margin-left:auto;padding-inline:8px}
+
+.quota-list .quota-extra{grid-template-columns:minmax(0,1fr) auto;padding-right:16px}
+
+#quotaPanel .quota-list strong{font-size:12px;gap:6px;white-space:normal;line-height:14px}

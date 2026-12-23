@@ -132,9 +132,9 @@ X.on('crop',id=>{const w=findW(id);if(w&&ROLE==='deskTop')openCrop(w)});
 function cropFor(w){if(ROLE==='deskTop')openCrop(w);else X.send('deskTop','crop',w.id)}
 X.on('pick',({id,fit})=>{const w=findW(id);if(w&&mine(w))pickImage(w,fit)});
 // 日期变化时刷新日历
-let today=new Date().getDate();setInterval(()=>{const d=new Date().getDate();if(d!==today){today=d;qa('.wg[data-t=calendar]').forEach(e=>{const w=findW(e.dataset.id);if(w)remount(w)})}},60000);
+let today=new Date().getDate();setInterval(()=>{if(!LIVE.paused&&!document.hidden)ExtDesk.clock();const d=new Date().getDate();if(d!==today){today=d;qa('.wg[data-t=calendar]').forEach(e=>{const w=findW(e.dataset.id);if(w)remount(w)})}},60000);
 window.onLive=onDesktopLive;
-renderWidgets();requestAnimationFrame(loop);
+renderWidgets();
 
 /* 相框绑定路径：选择程序或文件 */
 let linkTarget=null;

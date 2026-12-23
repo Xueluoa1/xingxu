@@ -27,6 +27,7 @@ export async function check({cc,island,until,profile}){
   assert.deepEqual(await Promise.all(names.map(n=>readFile(path.join(history,n),'utf8'))),saved);
 
   await click(cc,'[data-go=island]');
+  await click(cc,'[data-section=alerts]');
   const toggle='[data-sw="island.otpAlerts"]';
   await click(cc,toggle);await click(cc,'#otpSafeCancel');
   assert.equal((await config()).island.otpAlerts,false);
@@ -38,7 +39,8 @@ export async function check({cc,island,until,profile}){
   await waitFor(cc,"document.querySelector('#mbServerHint').textContent.includes('imap.qq.com')");
   await click(cc,'#mbCancel');
   await click(cc,'[data-mb-test]');
-  await waitFor(cc,"document.querySelector('#toast').textContent.includes('请重新绑定邮箱授权码')");
+  // The isolated mailbox has no DPAPI file. Match the shared vault's missing-credential error.
+  await waitFor(cc,"document.querySelector('#toast').textContent.includes('请重新绑定凭据')");
   await click(cc,'[data-mb-toggle]');
   await until(async()=>(await config()).island.mailboxes[0].enabled,'启用测试邮箱未保存');
   await click(cc,'[data-mb-toggle]');
@@ -72,6 +74,7 @@ export async function check({cc,island,until,profile}){
   await until(async()=>(await config()).island.offset>2,'侧边拖动没有保存');
   const userOffset=(await config()).island.offset;
   const coach=step=>waitFor(island,`live.coach===${step}`);
+  await click(cc,'[data-section=place]');
   await click(cc,'[data-island=coach]');await coach(1);
   await click(cc,'[data-island=skipCoach]');await coach(0);
   assert.equal((await config()).island.tutorialDone,false);

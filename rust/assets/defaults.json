@@ -1,6 +1,22 @@
 {
   "v": 1,
+  "extensions": {
+    "privacy": { "enabled": false, "consented": false, "webcam": false, "microphone": false, "location": false, "hideAppNames": true },
+    "notify": { "enabled": false, "consented": false, "dnd": false, "apps": [], "muteFullscreen": true },
+    "bilibili": { "enabled": false, "consented": false, "categories": [], "pollSeconds": 120, "autoSign": false },
+    "translate": { "enabled": false, "consented": false, "selection": false, "clipboardFallback": false, "hotkey": "Alt+Q", "engine": "google", "target": "auto", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini" },
+    "ai_quota": { "enabled": false, "consented": false, "cards": [], "localProbe": false, "codexAccount": false, "claudeAccount": false, "agyAccount": false, "pages": [], "refreshMinutes": 0 }
+  },
   "island": {
+    "renderer": "native",
+    "fpsCap": "auto",
+    "liquidFusion": 100,
+    "weatherView": "week",
+    "privacyAlerts": false,
+    "notifyAlerts": false,
+    "bilibiliAlerts": false,
+    "translateAlerts": false,
+    "aiQuotaAlerts": false,
     "display": "primary",
     "edge": "top",
     "offset": 0,
@@ -348,6 +364,7 @@
     }
   ],
   "settings": {
+    "barRenderer": "native",
     "auto": false,
     "fullpause": true,
     "city": "",

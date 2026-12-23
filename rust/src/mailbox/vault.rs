@@ -4,84 +4,10 @@ use serde_json::{json, Value};
 use std::{
     fs,
     path::{Path, PathBuf},
-    ptr,
 };
-use windows_sys::Win32::Foundation::LocalFree;
-
-#[repr(C)]
-struct Blob {
-    len: u32,
-    data: *mut u8,
-}
-#[link(name = "crypt32")]
-extern "system" {
-    fn CryptProtectData(
-        input: *const Blob,
-        description: *const u16,
-        entropy: *const Blob,
-        reserved: *mut (),
-        prompt: *mut (),
-        flags: u32,
-        output: *mut Blob,
-    ) -> i32;
-    fn CryptUnprotectData(
-        input: *const Blob,
-        description: *mut *mut u16,
-        entropy: *const Blob,
-        reserved: *mut (),
-        prompt: *mut (),
-        flags: u32,
-        output: *mut Blob,
-    ) -> i32;
-}
-pub(super) fn wipe(bytes: &mut [u8]) {
-    for b in bytes {
-        unsafe { ptr::write_volatile(b, 0) }
-    }
-}
+use crate::vault::{crypt, read_sealed, Secret};
 const ENTROPY: &[u8] = b"XingXu.MailOtp.Rust.v1";
 const LEGACY_ENTROPY: &[u8] = b"XingXu.MailOtp.v1";
-fn crypt(input: &[u8], encrypt: bool, entropy: &[u8]) -> MailResult<Vec<u8>> {
-    let as_blob = |v: &[u8]| Blob {
-        len: v.len() as u32,
-        data: v.as_ptr().cast_mut(),
-    };
-    let mut out = Blob {
-        len: 0,
-        data: ptr::null_mut(),
-    };
-    unsafe {
-        let ok = if encrypt {
-            CryptProtectData(
-                &as_blob(input),
-                ptr::null(),
-                &as_blob(entropy),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                1,
-                &mut out,
-            )
-        } else {
-            CryptUnprotectData(
-                &as_blob(input),
-                ptr::null_mut(),
-                &as_blob(entropy),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                1,
-                &mut out,
-            )
-        };
-        if ok == 0 || out.data.is_null() {
-            return Err("当前 Windows 用户无法保护或解锁邮箱授权码");
-        }
-        let bytes = std::slice::from_raw_parts_mut(out.data, out.len as usize);
-        let result = bytes.to_vec();
-        wipe(bytes);
-        LocalFree(out.data.cast());
-        Ok(result)
-    }
-}
 pub(super) fn valid_id(id: &str) -> bool {
     (4..=80).contains(&id.len())
         && id
@@ -96,34 +22,27 @@ fn file(dir: &Path, id: &str) -> MailResult<PathBuf> {
 }
 pub(super) fn protect(id: &str, endpoint: &Endpoint, secret: &str) -> MailResult<Vec<u8>> {
     // Seal the server identity together with the secret. A modified profile cannot redirect LOGIN.
-    let mut plain =
-        serde_json::to_vec(&(id, &endpoint.email, &endpoint.host, endpoint.port, secret))
-            .map_err(|_| "授权码无法保存")?;
-    let sealed = crypt(&plain, true, ENTROPY);
-    wipe(&mut plain);
-    sealed
+    let mut plain = Secret(Vec::with_capacity(64 + 6 * (id.len() + endpoint.email.len() + endpoint.host.len() + secret.len())));
+    serde_json::to_writer(&mut plain.0, &(id, &endpoint.email, &endpoint.host, endpoint.port, secret))
+        .map_err(|_| "授权码无法保存")?;
+    crypt(&plain.0, true, ENTROPY)
 }
 pub(super) fn save(dir: &Path, id: &str, sealed: &[u8]) -> MailResult<()> {
     config::atomic(&file(dir, id)?, sealed).map_err(|_| "授权码无法保存")
 }
-pub(super) fn read(dir: &Path, id: &str, endpoint: &Endpoint) -> MailResult<String> {
+pub(super) fn read(dir: &Path, id: &str, endpoint: &Endpoint) -> MailResult<Secret<String>> {
     let p = file(dir, id)?;
-    let meta = fs::symlink_metadata(&p).map_err(|_| "请重新绑定邮箱授权码")?;
-    if !meta.is_file() || meta.len() > 16384 {
-        return Err("授权码文件无效");
-    }
-    let sealed = fs::read(&p).map_err(|_| "授权码无法读取")?;
+    let sealed = read_sealed(&p, 16384)?;
     unlock(&sealed, id, endpoint)
 }
-fn unlock(sealed: &[u8], id: &str, endpoint: &Endpoint) -> MailResult<String> {
-    let mut plain = crypt(sealed, false, ENTROPY)?;
-    let data = serde_json::from_slice::<(String, String, String, u16, String)>(&plain);
-    wipe(&mut plain);
-    let (i, e, h, p, mut secret) = data.map_err(|_| "授权码文件无效")?;
+fn unlock(sealed: &[u8], id: &str, endpoint: &Endpoint) -> MailResult<Secret<String>> {
+    let plain = Secret(crypt(sealed, false, ENTROPY)?);
+    let data = serde_json::from_slice::<(String, String, String, u16, String)>(&plain.0);
+    let (i, e, h, p, secret) = data.map_err(|_| "授权码文件无效")?;
+    let secret = Secret(secret);
     if i == id && e == endpoint.email && h == endpoint.host && p == endpoint.port {
         return Ok(secret);
     }
-    unsafe { wipe(secret.as_bytes_mut()) }
     Err("邮箱绑定信息已改变，请重新绑定")
 }
 pub(super) fn prune(dir: &Path, accounts: &Value) {
@@ -205,19 +124,18 @@ pub fn migrate_legacy_secrets(profile: &Path, legacy: &Path, accounts: &Value) {
         else {
             continue;
         };
-        let Ok(mut plain) = crypt(&cipher, false, LEGACY_ENTROPY) else {
+        let Ok(plain) = crypt(&cipher, false, LEGACY_ENTROPY).map(Secret) else {
             continue;
         };
-        let sealed = std::str::from_utf8(&plain)
+        let sealed = std::str::from_utf8(&plain.0)
             .ok()
             .filter(|s| {
                 !s.is_empty() && s.chars().count() <= 256 && !s.contains(['\0', '\r', '\n'])
             })
             .and_then(|secret| protect(id, &endpoint, secret).ok());
-        wipe(&mut plain);
+        drop(plain);
         if let Some(sealed) = sealed {
-            if let Ok(mut check) = unlock(&sealed, id, &endpoint) {
-                unsafe { wipe(check.as_bytes_mut()) };
+            if unlock(&sealed, id, &endpoint).is_ok() {
                 let _ = config::write_atomic(&dest, &sealed, false);
             }
         }

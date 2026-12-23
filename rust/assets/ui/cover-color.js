@@ -28,7 +28,7 @@ const CoverColor=(()=>{
     return null;
   }
   function sample(url){
-    if(!url||!url.startsWith('http://xingxu.localhost/image/'))return Promise.resolve(null);
+    if(!url||!url.startsWith(location.origin+'/image/'))return Promise.resolve(null);
     // The main process shares the pending sample across all interested windows.
     return new Promise(resolve=>{const img=new Image();
       img.onerror=()=>resolve(null);

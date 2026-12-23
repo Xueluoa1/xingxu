@@ -18,6 +18,7 @@ use windows_sys::Win32::{
     Graphics::{Dwm::*, Gdi::*},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
+        Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*,
         WindowsAndMessaging::*,
     },
@@ -40,6 +41,8 @@ pub const WAKE: u32 = WM_APP + 20;
 pub const TRAY: u32 = WM_APP + 21;
 static TRAY_CHECKS: AtomicU32 = AtomicU32::new(0);
 pub const RESTORE_ISLAND: usize = 10;
+pub const REFRESH_TB: usize = 11;
+pub const EXPLORER_READY:u32 = WM_APP + 33;
 const RESTART_ITEM: usize = 9;
 const HIDDEN_ISLAND: u32 = 1 << 11;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,7 +71,7 @@ unsafe fn tray_menu() -> HMENU {
     for (id, label) in [
         (1, "打开控制中心"), (2, island_label), (RESTORE_ISLAND, "恢复灵动岛鼠标交互"),
         (3, "显示桌面插件"), (6, "任务栏美化"), (7, "任务栏挂件"), (8, "开机自启动"),
-        (RESTART_ITEM, "重启星叙"), (4, "退出星叙"),
+        (REFRESH_TB,"刷新任务栏透明"), (RESTART_ITEM, "重启星叙"), (4, "退出星叙"),
     ] {
         let checked = checks & (1 << id) != 0;
         if id == RESTORE_ISLAND && !checked {
@@ -80,12 +83,32 @@ unsafe fn tray_menu() -> HMENU {
     menu
 }
 #[test]
+fn controller_dispatches_wake_display_and_explorer_restart(){
+    initialize();
+    let controller=Window::new("control","星叙 · 恢复测试",rect(0,0,0,0)).unwrap();
+    unsafe {
+        for (message,arg,output,param) in [
+            (WM_POWERBROADCAST,4,SLEEP,SUSPENDED),
+            (WM_POWERBROADCAST,18,SLEEP,SUSPENDED),
+            (WM_DISPLAYCHANGE,0,DISPLAY,1),
+            (RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),0,EXPLORER_READY,controller.0 as usize)
+        ]{
+            SendMessageW(controller.0,message,arg,0);
+            let mut m=zeroed();
+            assert_ne!(PeekMessageW(&mut m,-1isize as HWND,output,output,PM_REMOVE),0);
+            assert_eq!(m.wParam,param);
+            if output==SLEEP{assert_eq!(m.lParam,(arg==4) as isize);}
+        }
+    }
+}
+#[test]
 fn tray_menu_reflects_current_settings(){
     for flag in [true,false]{
         set_tray_checks(&serde_json::json!({"on":{"island":flag,"widgets":!flag,"tb":flag,"tbw":!flag},"settings":{"auto":flag}}), IslandAccess::Normal);
         unsafe{
-            let menu=tray_menu();assert!(!menu.is_null());assert_eq!(GetMenuItemCount(menu),8);
-            assert_eq!(GetMenuItemID(menu, 6), RESTART_ITEM as u32);
+            let menu=tray_menu();assert!(!menu.is_null());assert_eq!(GetMenuItemCount(menu),9);
+            assert_eq!(GetMenuItemID(menu, 6), REFRESH_TB as u32);
+            assert_eq!(GetMenuItemID(menu, 7), RESTART_ITEM as u32);
             for (id,want) in [(1,false),(2,flag),(3,!flag),(6,flag),(7,!flag),(8,flag),(4,false)]{
                 assert_eq!(GetMenuState(menu,id,MF_BYCOMMAND)&MF_CHECKED!=0,want);
             }
@@ -101,6 +124,146 @@ pub const SLEEP: u32 = WM_APP + 27;
 const RESTART: u32 = WM_APP + 28;
 pub const CLIPBOARD_CHANGE: u32 = WM_APP + 29;
 const PIN_DESKTOP: u32 = WM_APP + 30;
+const APPBAR_EVENT: u32 = WM_APP + 31;
+pub const FOREGROUND: u32 = WM_APP + 32;
+
+// Out-of-context hooks run on the registering UI thread. Only the foreground
+// thread's top-level location changes matter (including borderless F11).
+thread_local! {
+    static WATCHED: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
+    static QUEUED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn queue_foreground() {
+    QUEUED.with(|queued| {
+        if !queued.replace(true) {
+            unsafe {
+                let tid = windows_sys::Win32::System::Threading::GetCurrentThreadId();
+                PostThreadMessageW(tid, FOREGROUND, 0, 0);
+            }
+        }
+    });
+}
+
+unsafe extern "system" fn on_foreground(
+    _: HWINEVENTHOOK, event: u32, hwnd: HWND, object: i32, child: i32, _: u32, _: u32,
+) {
+    if event == EVENT_SYSTEM_FOREGROUND
+        || ((object == 0 || object == -4) && child == 0 && WATCHED.with(|w| w.get() == hwnd))
+    {
+        queue_foreground();
+    }
+}
+
+fn window_class(hwnd: HWND) -> String {
+    if hwnd.is_null() { return String::new(); }
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+pub(crate) fn shell_surface(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "SHELLDLL_DefView" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+// Desktop extensions can receive focus themselves, even when embedded under
+// SHELLDLL_DefView with WS_POPUP. Follow parents, never owners: a standalone
+// fullscreen player using the same window class must still trigger avoidance.
+pub(crate) fn foreground_app_class(hwnd: HWND) -> Option<String> {
+    let class = window_class(hwnd);
+    if class.is_empty() || class == CLASS || shell_surface(&class) { return None; }
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    if root.is_null() || root == unsafe { GetShellWindow() } { return None; }
+    if root != hwnd && shell_surface(&window_class(root)) { return None; }
+    Some(class)
+}
+
+pub struct ForegroundWatch {
+    checked: std::time::Instant,
+    focus: HWINEVENTHOOK,
+    location: HWINEVENTHOOK,
+    thread: u32,
+    appbar: APPBARDATA,
+    registered: bool,
+}
+
+impl ForegroundWatch {
+    pub fn new(controller: HWND) -> Self {
+        unsafe {
+            let mut appbar: APPBARDATA = zeroed();
+            appbar.cbSize = size_of::<APPBARDATA>() as u32;
+            appbar.hWnd = controller;
+            appbar.uCallbackMessage = APPBAR_EVENT;
+            // Register for shell notifications only. Never reserve work area.
+            let registered = SHAppBarMessage(ABM_NEW, &mut appbar) != 0;
+            let focus = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
+            Self { checked: std::time::Instant::now(), focus, location: null_mut(), thread: 0, appbar, registered }
+        }
+    }
+
+    pub fn refresh(&mut self) -> (HWND, Option<RECT>) {
+        self.checked = std::time::Instant::now();
+        QUEUED.with(|queued| queued.set(false));
+        unsafe {
+            let w = GetForegroundWindow();
+            let ignore = foreground_app_class(w).is_none();
+            let thread = if ignore { 0 } else { GetWindowThreadProcessId(w, null_mut()) };
+            WATCHED.with(|watch| watch.set(if ignore { null_mut() } else { w }));
+            if thread != self.thread || (thread != 0 && self.location.is_null()) {
+                if !self.location.is_null() { UnhookWinEvent(self.location); }
+                self.thread = thread;
+                self.location = if thread == 0 { null_mut() } else {
+                    SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE,
+                        null_mut(), Some(on_foreground), 0, thread, WINEVENT_OUTOFCONTEXT)
+                };
+            }
+
+            let mut bounds = zeroed();
+            (w, (!ignore && GetWindowRect(w, &mut bounds) != 0).then_some(bounds))
+        }
+    }
+
+    // WebView2 initialization and shell menus run nested message pumps.
+    // The wake-up may have been dispatched there before our GetMessageW loop.
+    pub fn pending(&self) -> bool {
+        QUEUED.with(|q| q.get())
+    }
+
+    // A successful hook registration does not guarantee delivery. Some
+    // accessibility-activated windows change bounds without a shell event.
+    // Reconcile on the existing service tick, never start another timer.
+    pub fn needs_fallback(&mut self, previous: HWND, bounds: Option<RECT>) -> bool {
+        if self.focus.is_null() || (self.thread != 0 && self.location.is_null()) {
+            return true;
+        }
+        if self.checked.elapsed() < std::time::Duration::from_millis(1500) {
+            return false;
+        }
+        self.checked = std::time::Instant::now();
+        unsafe {
+            let current = GetForegroundWindow();
+            if current != previous { return true; }
+            if current.is_null() || self.thread == 0 { return false; }
+            let mut rect = zeroed();
+            if GetWindowRect(current, &mut rect) == 0 { return bounds.is_some(); }
+            bounds.is_none_or(|b| (b.left,b.top,b.right,b.bottom) !=
+                (rect.left,rect.top,rect.right,rect.bottom))
+        }
+    }
+}
+
+impl Drop for ForegroundWatch {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.focus.is_null() { UnhookWinEvent(self.focus); }
+            if !self.location.is_null() { UnhookWinEvent(self.location); }
+            if self.registered { SHAppBarMessage(ABM_REMOVE, &mut self.appbar); }
+        }
+        WATCHED.with(|w| w.set(null_mut()));
+        QUEUED.with(|q| q.set(false));
+    }
+}
 pub const LOCKED: usize = 1;
 pub const SUSPENDED: usize = 2;
 const CLASS: &str = "XingXu.Rust.Window";
@@ -141,7 +304,13 @@ pub fn controller_title(profile: &std::path::Path) -> String {
 }
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let tid = windows_sys::Win32::System::Threading::GetCurrentThreadId();
+    static CREATED:std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if msg>=0xc000 && msg==*CREATED.get_or_init(||RegisterWindowMessageW(wide("TaskbarCreated").as_ptr())) {
+        PostThreadMessageW(tid,EXPLORER_READY,hwnd as usize,0);
+        return 0;
+    }
     match msg {
+        WM_MOUSEACTIVATE if GetWindowLongPtrW(hwnd,GWLP_USERDATA)==2 => MA_NOACTIVATE as isize,
         WM_ACTIVATE if wp & 0xffff != WA_INACTIVE as usize && GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 1 => {
             PostMessageW(hwnd, PIN_DESKTOP, 0, 0);
             DefWindowProcW(hwnd, msg, wp, lp)
@@ -151,6 +320,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         WM_NCCALCSIZE if GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0 => 0,
+        APPBAR_EVENT if wp == ABN_FULLSCREENAPP as usize => {
+            queue_foreground();
+            0
+        }
         WM_CLOSE => {
             PostThreadMessageW(tid, CLOSE_VIEW, hwnd as usize, 0);
             0
@@ -160,7 +333,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
-            PostThreadMessageW(tid, DISPLAY, (msg == WM_DISPLAYCHANGE) as usize, 0);
+            PostThreadMessageW(tid, DISPLAY, (msg != WM_SETTINGCHANGE) as usize, 0);
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         SHOW_CC => {
@@ -208,7 +381,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         1 => {
                             PostThreadMessageW(tid, SHOW_CC, 0, 0);
                         }
-                        2 | 3 | 6 | 7 | 8 | RESTORE_ISLAND => {
+                        2 | 3 | 6 | 7 | 8 | RESTORE_ISLAND | REFRESH_TB => {
                             PostThreadMessageW(tid, TOGGLE, choice as usize, 0);
                         }
                         4 | RESTART_ITEM => {
@@ -244,7 +417,12 @@ impl Window {
     pub fn new(role: &str, title: &str, r: RECT) -> std::io::Result<Self> {
         unsafe {
             let overlay = role != "cc" && role != "control";
-            let style = if role == "desk" {
+            let style = if role=="bar-native" {
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE
+            }else if role=="island-render" {
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT |
+                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE
+            } else if role == "desk" {
                 WS_EX_TOOLWINDOW
             } else if role == "deskTop" {
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST
@@ -273,6 +451,14 @@ impl Window {
                 return Err(std::io::Error::last_os_error());
             }
             if role == "cc" {
+                // app.rc defines group icon 1. Shared resources live for the
+                // module lifetime, including close/reopen of the WebView.
+                for (kind, size) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                    let side = GetSystemMetricsForDpi(size, GetDpiForWindow(hwnd));
+                    let icon = LoadImageW(GetModuleHandleW(null()), 1usize as *const u16,
+                        IMAGE_ICON, side, side, LR_SHARED);
+                    if !icon.is_null() { SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize); }
+                }
                 // Preserve the full WebView client area; DWM owns the shadow outside it.
                 let nc = DWMNCRP_ENABLED;
                 DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY as u32, (&nc as *const i32).cast(), 4);
@@ -289,7 +475,7 @@ impl Window {
             if role == "desk" {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 1);
             }
-            if overlay {
+            if overlay && role!="island-render" {
                 let region = CreateRectRgn(0, 0, -1, -1);
                 let blur = DWM_BLURBEHIND {
                     dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
@@ -329,6 +515,31 @@ impl Window {
             }
             if activate {
                 SetForegroundWindow(self.0);
+            }
+        }
+    }
+    // Explorer can move a taskbar above a topmost widget without changing
+    // either window's bounds or visibility. Restore just this pair's order,
+    // keeping menus and other overlays above them. Never activate either.
+    pub fn restore_bar_order(&self, tray: HWND) {
+        unsafe {
+            if tray.is_null() || tray == self.0 { return; }
+            let above = GetWindow(tray, GW_HWNDPREV);
+            if above == self.0 { return; }
+            // Do not move a widget that is already above the taskbar. Bound
+            // the walk because windows can disappear/reorder while we look.
+            let mut w = self.0;
+            for _ in 0..128 {
+                w = GetWindow(w, GW_HWNDPREV);
+                if w.is_null() || w == self.0 { return; }
+                if w != tray { continue; }
+                if IsWindowVisible(tray) == 0
+                    || GetWindowLongPtrW(tray, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0
+                    || GetWindow(tray, GW_HWNDPREV) != above { return; }
+                let anchor = if above.is_null() { HWND_TOPMOST } else { above };
+                SetWindowPos(self.0, anchor, 0, 0, 0, 0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER);
+                return;
             }
         }
     }
@@ -448,13 +659,8 @@ fn horizontal_bar(mut bounds: RECT, tray_left: Option<i32>, scale: f64) -> Optio
 // Inspect wallpaper surfaces hosted by the desktop shell. A running engine can
 // render on just one monitor, or span several with a single child window.
 pub fn live_wallpaper_displays(displays: &[Display]) -> std::collections::HashSet<String> {
-    unsafe fn class(hwnd: HWND) -> String {
-        let mut buf = [0; 128];
-        let n = GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        String::from_utf16_lossy(&buf[..n as usize])
-    }
     unsafe extern "system" fn surface(hwnd: HWND, data: LPARAM) -> BOOL {
-        let name = class(hwnd);
+        let name = window_class(hwnd);
         if name.starts_with("WPE") && name.contains("Wallpaper") && IsWindowVisible(hwnd) != 0 {
             let mut r: RECT = zeroed();
             if GetWindowRect(hwnd, &mut r) != 0 {
@@ -464,7 +670,7 @@ pub fn live_wallpaper_displays(displays: &[Display]) -> std::collections::HashSe
         1
     }
     unsafe extern "system" fn desktop(hwnd: HWND, data: LPARAM) -> BOOL {
-        if matches!(class(hwnd).as_str(), "WorkerW" | "Progman") {
+        if matches!(window_class(hwnd).as_str(), "WorkerW" | "Progman") {
             EnumChildWindows(hwnd, Some(surface), data);
         }
         1
@@ -500,7 +706,7 @@ impl Display {
             s["gap"].num(8.)
         };
         let w = (if side {
-            if s["style"] != "workbench" {
+            if s["renderer"]=="native" {424.} else if s["style"] != "workbench" {
                 408.
             } else {
                 332.
@@ -535,17 +741,16 @@ impl Display {
             h,
         )
     }
-    pub fn bar(&self) -> Option<RECT> {
+    pub fn bar(&self) -> Option<(HWND, RECT)> {
         unsafe {
-            let primary = self.id == "primary";
-            let class = wide(if primary {
-                "Shell_TrayWnd"
+            let class = if self.id == "primary" {
+                windows_sys::w!("Shell_TrayWnd")
             } else {
-                "Shell_SecondaryTrayWnd"
-            });
+                windows_sys::w!("Shell_SecondaryTrayWnd")
+            };
             let mut last = null_mut();
             loop {
-                last = FindWindowExW(null_mut(), last, class.as_ptr(), null());
+                last = FindWindowExW(null_mut(), last, class, null());
                 if last.is_null() {
                     break;
                 }
@@ -558,11 +763,11 @@ impl Display {
                     && y < self.bounds.bottom
                 {
                     let tray =
-                        FindWindowExW(last, null_mut(), wide("TrayNotifyWnd").as_ptr(), null());
+                        FindWindowExW(last, null_mut(), windows_sys::w!("TrayNotifyWnd"), null());
                     let mut t: RECT = zeroed();
                     let tray_left = (!tray.is_null() && GetWindowRect(tray, &mut t) != 0)
                         .then_some(t.left);
-                    return horizontal_bar(r, tray_left, self.scale);
+                    return horizontal_bar(r, tray_left, self.scale).map(|bounds| (last, bounds));
                 }
             }
             None
@@ -615,6 +820,7 @@ pub fn select<'a>(ds: &'a [Display], id: &Value) -> &'a Display {
 }
 pub struct Tray(NOTIFYICONDATAW, HICON);
 impl Tray {
+    pub fn restore(&self) { unsafe { Shell_NotifyIconW(NIM_ADD,&self.0); } }
     pub fn new(w: HWND, icon: &std::path::Path, hotkeys: bool) -> std::io::Result<Self> {
         unsafe {
             let h = LoadImageW(
@@ -665,7 +871,7 @@ pub fn pick(owner: HWND, save: bool, multiple: bool, kind: &str) -> Vec<PathBuf>
         let filter: Vec<u16> = match kind {
             "config" => "星叙配置 (*.json)\0*.json\0\0",
             "cover" => "图片\0*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif;*.avif\0\0",
-            "sticker" => "贴纸图片\0*.gif;*.webp;*.png;*.apng;*.svg\0\0",
+            "sticker" => "贴纸图片\0*.gif;*.webp;*.png;*.jpg;*.jpeg;*.apng;*.svg\0\0",
             _ => "所有文件\0*.*\0\0",
         }
         .encode_utf16()
@@ -772,6 +978,112 @@ pub unsafe fn pin_desktop(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn taskbar_reorders_without_resizing_or_displacing_overlays() {
+        initialize();
+        let r = rect(-30000, -30000, 100, 40);
+        let make = || {
+            let w = Window::new("bar-native", "bar stacking test", r).unwrap();
+            w.show(false);
+            w.fit(r, "bar");
+            w
+        };
+        let bar = make();
+        let between = make();
+        let tray = make();
+        let overlay = make();
+        let order = || unsafe {
+            let mut seen = Vec::new();
+            let mut h = GetTopWindow(null_mut());
+            for _ in 0..1024 {
+                if h.is_null() { break; }
+                if [bar.0, between.0, tray.0, overlay.0].contains(&h) { seen.push(h); }
+                if seen.len() == 4 { break; }
+                h = GetWindow(h, GW_HWNDNEXT);
+            }
+            seen
+        };
+        assert_eq!(order(), [overlay.0, tray.0, between.0, bar.0]);
+        bar.restore_bar_order(tray.0);
+        assert_eq!(order(), [overlay.0, bar.0, tray.0, between.0]);
+        bar.restore_bar_order(tray.0);
+        bar.restore_bar_order(between.0);
+        assert_eq!(order(), [overlay.0, bar.0, tray.0, between.0]);
+        unsafe {
+            let mut rect = zeroed();
+            assert_ne!(GetWindowRect(bar.0, &mut rect), 0);
+            assert_eq!((rect.left, rect.top, rect.right, rect.bottom), (r.left, r.top, r.right, r.bottom));
+            assert_ne!(GetWindowLongPtrW(bar.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+        }
+    }
+    #[test]
+    fn desktop_children_do_not_trigger_fullscreen_or_fps() {
+        unsafe {
+            // Hidden test windows on our own thread. No changes to Explorer or focus.
+            let instance = GetModuleHandleW(null());
+            let name = wide("WorkerW");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW), hInstance: instance,
+                lpszClassName: name.as_ptr(), ..zeroed()
+            };
+            assert_ne!(RegisterClassW(&wc), 0);
+            let make = |class: &str, style, parent| {
+                let w = CreateWindowExW(0, wide(class).as_ptr(), null(), style,
+                    -2560, 0, 2560, 1440, parent, null_mut(), instance, null());
+                assert!(!w.is_null());
+                w
+            };
+            let desktop = make("WorkerW", WS_POPUP, null_mut());
+            let view = make("STATIC", WS_CHILD, desktop);
+            let surface = make("STATIC", WS_CHILD, view);
+            let app = make("STATIC", WS_POPUP, null_mut());
+            let owned = make("STATIC", WS_POPUP, desktop);
+            assert!(foreground_app_class(desktop).is_none());
+            assert!(foreground_app_class(view).is_none());
+            assert!(foreground_app_class(surface).is_none());
+            assert!(foreground_app_class(app).is_some());
+            assert!(foreground_app_class(owned).is_some());
+            assert!(foreground_app_class(null_mut()).is_none());
+            DestroyWindow(app);
+            DestroyWindow(desktop);
+            UnregisterClassW(name.as_ptr(), instance);
+        }
+    }
+    #[test]
+    #[ignore="requires a running Windows desktop with embedded desktop extensions"]
+    fn live_desktop_surfaces() {
+        struct Check { screens: Vec<Display>, count: usize, rejected: usize }
+        unsafe extern "system" fn visit(w: HWND, data: LPARAM) -> BOOL {
+            let mut r: RECT = zeroed();
+            if IsWindowVisible(w) == 0 || GetWindowRect(w, &mut r) == 0 { return 1; }
+            let check = &mut *(data as *mut Check);
+            let class = window_class(w);
+            if !shell_surface(&class) && check.screens.iter().any(|d| {
+                let b = d.bounds;
+                r.left <= b.left && r.top <= b.top && r.right >= b.right && r.bottom >= b.bottom
+            }) {
+                let rejected = foreground_app_class(w).is_none();
+                check.count += 1;
+                check.rejected += usize::from(rejected);
+                eprintln!("{class} {}x{} desktop={rejected}", r.right-r.left, r.bottom-r.top);
+            }
+            1
+        }
+        unsafe extern "system" fn shell(w: HWND, data: LPARAM) -> BOOL {
+            if matches!(window_class(w).as_str(), "Progman" | "WorkerW") {
+                EnumChildWindows(w, Some(visit), data);
+            }
+            1
+        }
+        unsafe {
+            let old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let mut check = Check { screens: displays(), count: 0, rejected: 0 };
+            EnumWindows(Some(shell), &mut check as *mut _ as LPARAM);
+            SetThreadDpiAwarenessContext(old);
+            assert!(check.count > 0);
+            assert_eq!(check.rejected, check.count);
+        }
+    }
     #[test]
     fn taskbar_widget_bounds_and_monitor_changes() {
         let bar = rect(-2560, -60, 2560, 60);

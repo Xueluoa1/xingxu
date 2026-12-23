@@ -54,8 +54,7 @@ struct Artwork {
     path: Option<PathBuf>,
     slot: bool,
 }
-fn snapshot(mgr: &Manager, dir: &Path, art: &mut Artwork) -> Result<Value> {
-    let session = mgr.GetCurrentSession()?;
+fn snapshot(session: &Session, dir: &Path, art: &mut Artwork) -> Result<Value> {
     let props = complete(session.TryGetMediaPropertiesAsync()?)?;
     let title = props.Title()?.to_string();
     if title.is_empty() {
@@ -135,9 +134,18 @@ fn command(session: &Session, request: &Value) -> Result<()> {
     complete(op)?;
     Ok(())
 }
+struct PlaybackWatch(Session,i64);
+impl Drop for PlaybackWatch {
+    fn drop(&mut self){let _=self.0.RemovePlaybackInfoChanged(self.1);}
+}
 fn serve(dir: &Path) -> Result<()> {
     let manager = complete(Manager::RequestAsync()?)?;
     let (tx, rx) = mpsc::channel();
+    // Only the stdin reader owns a sender. WinRT callbacks must not keep an
+    // orphaned worker alive when the host closes its pipe.
+    let tx=std::sync::Arc::new(tx);
+    let weak=std::sync::Arc::downgrade(&tx);
+    let mut watched:Option<PlaybackWatch>=None;
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(io::Result::ok) {
             if let Ok(cmd) = serde_json::from_str::<Value>(&line) {
@@ -151,7 +159,21 @@ fn serve(dir: &Path) -> Result<()> {
     let mut output = io::stdout().lock();
     let mut sent_empty = false;
     loop {
-        let media = snapshot(&manager, dir, &mut art).unwrap_or(Value::Null);
+        let current=manager.GetCurrentSession().ok();
+        if current.as_ref()!=watched.as_ref().map(|w|&w.0){
+            watched=current.as_ref().and_then(|s|{
+                let signal=weak.clone();
+                let token=s.PlaybackInfoChanged(&windows::Foundation::TypedEventHandler::new(move |_,_|{
+                    if let Some(tx)=signal.upgrade(){let _=tx.send(Value::Null);}
+                    Ok(())
+                })).ok()?;
+                Some(PlaybackWatch(s.clone(),token))
+            });
+        }
+        // Read the session we subscribed to. No second WinRT lookup on an idle
+        // desktop, and switching players cannot mix the watcher and snapshot.
+        let media = current.as_ref().and_then(|s| snapshot(s, dir, &mut art).ok())
+            .unwrap_or(Value::Null);
         if media.is_null() {
             art.key.clear();
             art.path = None;
@@ -167,6 +189,15 @@ fn serve(dir: &Path) -> Result<()> {
             }
         }
         match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(Value::Null) => {
+                if !media.is_null() && media["playing"]==true &&
+                    manager.GetCurrentSession().and_then(|s|s.GetPlaybackInfo()).and_then(|p|p.PlaybackStatus()).ok()!=Some(Status::Playing){
+                    let mut paused=media;
+                    paused["playing"]=Value::Bool(false);
+                    writeln!(output,"{}",json!({"media":paused})).ok();
+                    let _=output.flush();
+                }
+            }
             Ok(cmd) => {
                 if let Ok(session) = manager.GetCurrentSession() {
                     let _ = command(&session, &cmd);

@@ -44,7 +44,7 @@ impl Local {
         let guid =
             unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(io::Error::other)?;
         let session = format!("XingXuRustFPS-{guid:?}");
-        let exe = binary("presentmon", "PresentMon.exe");
+        let exe = binary("presentmon", "PresentMon.exe")?;
         let mut child = Command::new(exe)
             .args([
                 "--output_stdout",
@@ -64,7 +64,11 @@ impl Local {
             .stderr(Stdio::null())
             .spawn()
             .inspect_err(|_| self.failed = Some((pid, Instant::now())))?;
-        let stdout = child.stdout.take().unwrap();
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("无法读取 PresentMon 输出"));
+        };
         let bus = bus.clone();
         std::thread::spawn(move || read_csv(stdout, Some((slot, pid)), bus));
         self.worker = Some((pid, child, session));
@@ -77,7 +81,8 @@ impl Local {
         };
         let _ = child.kill();
         let _ = child.wait();
-        let _ = Command::new(binary("presentmon", "PresentMon.exe"))
+        let Ok(exe) = binary("presentmon", "PresentMon.exe") else { return };
+        let _ = Command::new(exe)
             .args(["--session_name", &session, "--terminate_existing_session"])
             .creation_flags(0x08000000)
             .stdout(Stdio::null())
@@ -179,7 +184,7 @@ pub(super) fn read_csv(source: impl Read, local: Option<(usize, u32)>, bus: Bus)
     scope.spawn(move || loop {
         match wait.recv_timeout(Duration::from_millis(350)) {
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let mut parsers = state.lock().unwrap();
+                let Ok(mut parsers) = state.lock() else { break };
                 for (slot, parser) in parsers.iter_mut().enumerate() {
                     if parser.last_frame.is_some_and(|t|t.elapsed()>=Duration::from_millis(600)) {
                         if let Some(data)=parser.flush() {emit(slot,parser.pid,data);}
@@ -203,14 +208,16 @@ pub(super) fn read_csv(source: impl Read, local: Option<(usize, u32)>, bus: Bus)
             };
             (slot, pid, csv)
         };
-        let mut parsers=parsers.lock().unwrap();
-        if let Some(data) = parsers[slot].line(pid, csv) {
+        let Ok(mut parsers) = parsers.lock() else { break };
+        let Some(parser) = parsers.get_mut(slot) else { continue };
+        if let Some(data) = parser.line(pid, csv) {
             send(slot, pid, data);
         }
     }
     drop(done);
     });
-    for (slot, parser) in parsers.into_inner().unwrap().iter_mut().enumerate() {
+    let Ok(mut parsers) = parsers.into_inner() else { return };
+    for (slot, parser) in parsers.iter_mut().enumerate() {
         if let Some(data) = parser.flush() {
             send(slot, parser.pid, data);
         }

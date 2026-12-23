@@ -19,6 +19,19 @@ const effects=process.argv.includes('--isolate-effects');
 const idle=process.argv.includes('--idle');
 const installedCheck=process.argv.includes('--installed-check');
 const cpuSamples=installedCheck||idle;
+const cycles=process.argv.includes('--cc-cycles');
+const nativeIsland=process.argv.includes('--native-island');
+const extended=process.argv.includes('--all-extensions');
+const nativeBar=process.argv.includes('--native-bar'),nativeOnly=process.argv.includes('--native-only');
+if(nativeOnly)assert.ok(nativeBar&&!extended);
+if(nativeBar){
+  assert.ok(nativeIsland&&electron==='--rust-only');
+  process.env.XINGXU_VERIFY_DESKTOP='1';
+}
+if(extended)assert.ok(nativeIsland&&electron==='--rust-only','20 个组件仅用于原生 Rust 待机验收');
+const sizes={privacy:[340,198],notify:[350,270],translate:[364,316],bilibili:[350,280],ai_quota:[350,286]};
+const kinds=Object.keys(sizes);
+if(nativeIsland)assert.ok(cycles&&idle&&single==='Rust');
 const diagnose=process.argv.includes('--diagnose');
 const baseline=process.argv.includes('--baseline')&&process.argv[process.argv.indexOf('--baseline')+1];
 const {measure,observe,observations}=await import('./idle-profile.mjs');
@@ -36,7 +49,17 @@ const rows=[];
 const result=path.join(project,'target',path.basename(temp)+'.json');
 const hash=async file=>createHash('sha256').update(await readFile(file)).digest('hex');
 const metadata={rounds:probe?1:3,seconds:probe?0:quick?15:30,warmupMs:quick?18000:60000,settleMs:quick?12000:16000,isolatedMailAndClipboard:true};
-if(idle){assert.ok((!resume||!diagnose)&&!controlOnly&&!probe);Object.assign(metadata,{idle,diagnose,rounds:diagnose?1:3,seconds:diagnose?16:30,warmupMs:15000,settleMs:5000});}
+if(idle){assert.ok((!resume||!diagnose)&&!controlOnly&&!probe);Object.assign(metadata,{idle,diagnose,rounds:diagnose?1:3,seconds:diagnose?16:cycles?90:30,warmupMs:15000,settleMs:5000});}
+if(nativeBar&&process.argv.includes('--sample-seconds')){
+  const n=Number(process.argv[process.argv.indexOf('--sample-seconds')+1]);
+  assert.ok(Number.isInteger(n)&&n>=90&&n<=600);
+  metadata.seconds=n;
+}
+if(nativeBar&&process.argv.includes('--settle-seconds')){
+  const seconds=Number(process.argv[process.argv.indexOf('--settle-seconds')+1]);
+  assert.ok(Number.isInteger(seconds)&&seconds>=5&&seconds<=300);
+  metadata.settleMs=1000*seconds;
+}
 if(effects){assert.ok(idle&&diagnose&&single==='Rust');metadata.rounds=4;metadata.seconds=14;metadata.warmupMs=10500;}
 if(installedCheck){
   assert.ok(!probe&&!idle&&!diagnose&&!effects&&!baseline);
@@ -51,6 +74,11 @@ if(process.argv.includes('--two-rounds')){
   metadata.rounds=2;
 }
 if(controlOnly){assert.ok(!resume,'控制中心场景需单独采样');metadata.controlOnly=true;}
+if(electron==='--rust-only')assert.ok(cycles,'单独的 Rust 待机模式需要 --cc-cycles');
+if(cycles){
+  assert.ok(idle&&single==='Rust'&&!diagnose&&(!resume||nativeBar)&&!effects&&!baseline&&!controlOnly);
+  metadata.controlCycles=6;
+}
 const save=()=>writeFile(result,JSON.stringify({metadata,rows},null,2));
 const ps=(args,timeout=90000)=>run('pwsh.exe',['-NoProfile',...args],{...working,timeout});
 async function until(fn,label,timeout=25000){
@@ -91,18 +119,95 @@ async function connect(port,role){
     ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
   })};
 }
+async function cycleControls(binary,profile,port,pid) {
+  if(nativeOnly){
+    const {stdout}=await ps(['-File',path.join(project,'tests/native-cc-cycles.ps1'),'-AppId',String(pid),'-Program',binary,'-Profile',profile],240000);
+    const closed=JSON.parse(stdout);
+    assert.ok(closed.length===6&&closed.every(p=>p.window&&p.webview2===0));
+    console.log('Closed six controls without CDP',JSON.stringify(closed));
+    return closed;
+  }
+  const targets=async()=> (await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(2500)})).json())
+    .filter(p=>new URL(p.url).searchParams.get('role')==='cc');
+  const closed=async()=>!(await targets()).length;
+  assert.ok(await closed());
+  const ids=new Set(),samples=[];
+  for(let i=0;i<6;i++){
+    await run(binary,['--profile',profile],{...working,timeout:12000});
+    const view=await connect(port,'cc');
+    try{
+      await until(()=>view.eval("document.readyState==='complete'&&!document.hidden&&!!document.querySelector('[data-act=close]')&&document.body.innerText.length>30"),'控制中心未就绪');
+      const pages=await targets();assert.equal(pages.length,1);
+      assert.ok(!ids.has(pages[0].id),'重用了上一个 WebView');ids.add(pages[0].id);
+      await view.eval("setTimeout(()=>document.querySelector('[data-act=close]').click(),80);true");
+    }finally{view.close();}
+    await until(closed,'关闭后控制中心仍然存在');
+    await sleep(700);
+    const {stdout}=await ps(['-Command','$p=Get-Process -Id '+pid+' -ErrorAction Stop;@{handles=$p.HandleCount;privateMiB=$p.PrivateMemorySize64/1MB}|ConvertTo-Json -Compress']);
+    samples.push(JSON.parse(stdout.trim()));
+  }
+  console.log('Closed six distinct controls',JSON.stringify(samples));
+  return samples;
+}
 async function prepare(){
   await mkdir(path.dirname(result),{recursive:true});
   await mkdir(snapshot);
   const sourceConfig=await readFile(path.join(profileRoot,'config.json'),'utf8');
   const safe=JSON.parse(sourceConfig);
+  safe.settings.barRenderer=nativeBar?'native':'webview';
+  if(nativeBar){
+    // Standalone mode has only the two native UI surfaces. The separate
+    // transparency helper belongs to the user's other installation.
+    if(nativeOnly)safe.on.tb=false;
+    metadata.taskbarHelper=!nativeOnly;
+    metadata.nativeOnly=nativeOnly;
+    metadata.nativeBar=true;
+    safe.island.renderer='native';
+    Object.assign(safe.on,{island:true,tbw:true,widgets:!nativeOnly});
+  }
   Object.assign(safe.island,{mailboxes:[],otpAlerts:false,clipboardEnabled:false});
+  if(nativeIsland){
+    // Never copy extension accounts, probe preferences or actual consent into a benchmark.
+    const defaults=JSON.parse(await readFile(path.join(project,'assets/defaults.json'),'utf8'));
+    safe.extensions=defaults.extensions;
+    for(const key of ['privacyAlerts','notifyAlerts','translateAlerts','bilibiliAlerts','aiQuotaAlerts'])safe.island[key]=false;
+    assert.ok(!safe.widgets.some(w=>kinds.includes(w.type)&&w.vis),'基准配置包含已显示的扩展组件');
+    metadata.allExtensions=extended;
+    if(extended){
+      Object.assign(safe.extensions.privacy,{webcam:true,microphone:true,location:true,hideAppNames:true});
+      Object.assign(safe.extensions.notify,{apps:[]});
+      Object.assign(safe.extensions.translate,{hotkey:'',selection:false,clipboardFallback:false});
+      Object.assign(safe.extensions.bilibili,{autoSign:false});
+      Object.assign(safe.extensions.ai_quota,{localProbe:false,cards:[],refreshMinutes:0});
+      for(const [i,type] of kinds.entries()){
+        Object.assign(safe.extensions[type],{enabled:true,consented:true});
+        const [w,h]=sizes[type];
+        safe.widgets.push({id:'bench-'+type,type,x:16+(i%3)*380,y:24+Math.floor(i/3)*324,
+          w,h,vis:true,top:false,lock:false,s:structuredClone(defaults.widgets[0].s)});
+      }
+      metadata.testExtensions={kinds,accounts:0,apiKeys:0,globalHotkeys:0,localProbe:false,autoSign:false,notificationApps:0};
+    }
+  }
   await writeFile(path.join(snapshot,'config.json'),JSON.stringify(safe));
   metadata.sourceConfigSha256=createHash('sha256').update(sourceConfig).digest('hex');
   for(const name of ['img','icons','fps','lyrics']){
     const from=path.join(profileRoot,name);
     if(await stat(from).catch(()=>null))await cp(from,path.join(snapshot,name),{recursive:true});
   }
+  // A Rust-only idle run needs neither an Electron copy nor a media player.
+  if(!cycles) await prepareReference();
+  else await mkdir(playerDir);
+  metadata.configSha256=await hash(path.join(snapshot,'config.json'));
+  metadata.hashes={Electron:cycles?null:await hash(electron),Rust:single==='Electron'?null:await hash(rust)};
+  if(baseline){assert.ok(idle&&!single);metadata.hashes.Baseline=await hash(baseline);}
+  metadata.helperId=await sharedHelper();
+}
+async function sharedHelper(){
+  if(nativeOnly)return 0;
+  const shared=await ps(['-Command',"$p=@(Get-Process -Name TranslucentTB -ErrorAction Stop);if($p.Count -ne 1){throw '需要唯一的现有任务栏助手'};$p[0].Id"]);
+  const id=Number(shared.stdout.trim());assert.ok(id>0);return id;
+}
+async function prepareReference(){
   const source=path.resolve(project,'../app');
   await cp(source,orig,{recursive:true});
   await stat(path.join(orig,'node_modules/koffi')).catch(()=>{throw Error('请先在 app 目录安装依赖');});
@@ -127,11 +232,6 @@ async function prepare(){
   wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(8000,24);wave.writeUInt32LE(16000,28);
   wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(wave.length-44,40);
   await writeFile(path.join(playerDir,'silence.wav'),wave);await copyFile(path.join(project,'assets/logo.png'),path.join(playerDir,'cover.png'));
-  metadata.configSha256=await hash(path.join(snapshot,'config.json'));
-  metadata.hashes={Electron:await hash(electron),Rust:single==='Electron'?null:await hash(rust)};
-  if(baseline){assert.ok(idle&&!single);metadata.hashes.Baseline=await hash(baseline);}
-  const shared=await ps(['-Command',"$p=@(Get-Process -Name TranslucentTB -ErrorAction Stop);if($p.Count -ne 1){throw '需要唯一的现有任务栏助手'};$p[0].Id"]);
-  metadata.helperId=Number(shared.stdout.trim());assert.ok(metadata.helperId>0);
 }
 async function cloneProfile(profile){
   await cp(snapshot,profile,{recursive:true});
@@ -153,7 +253,7 @@ async function cloneProfile(profile){
     const key=Buffer.from(track+'|'+artist).toString('base64url').slice(0,120);
     await writeFile(path.join(profile,'lyrics',key+'.lrc'),lrc);
   }
-  return cfg.widgets.filter(w=>w.vis&&(!['lyrics'].includes(w.type)||cfg.on.dlyric)).map(w=>w.id);
+  return nativeOnly?[]:cfg.widgets.filter(w=>w.vis&&(!['lyrics'].includes(w.type)||cfg.on.dlyric)).map(w=>w.id);
 }
 function child(exe,args,options={}){
   const proc=spawn(exe,args,{...working,stdio:'ignore',...options});
@@ -170,11 +270,7 @@ async function recoverLaunches(){
   if(!resume)return;
   assert.match(resume,/^xingxu-profile-benchmark-[A-Za-z0-9]+\.json$/);
   const old=JSON.parse(await readFile(path.join(project,'target',resume),'utf8'));
-  // Extend a complete installed-check pass with a second, reversed pass.
-  if(metadata.rounds===2&&old.metadata.rounds===1){
-    assert.ok(old.metadata.installedCheck&&old.rows.length===8);
-  }else assert.equal(old.metadata.rounds,metadata.rounds);
-  for(const key of ['seconds','configSha256','hashes','helperId','warmupMs','settleMs','isolatedMailAndClipboard'])assert.deepEqual(old.metadata[key],metadata[key]);
+  for(const key of ['rounds','seconds','configSha256','hashes','helperId','warmupMs','settleMs','isolatedMailAndClipboard'])assert.deepEqual(old.metadata[key],metadata[key]);
   if(installedCheck){
     assert.ok(old.metadata.installedCheck&&!controlOnly&&!old.metadata.controlOnly);
     assert.equal(metadata.sourceConfigSha256,old.metadata.sourceConfigSha256);
@@ -182,7 +278,15 @@ async function recoverLaunches(){
   if(idle){
     assert.ok(old.metadata.idle&&!old.metadata.diagnose);
     assert.equal(old.metadata.sourceConfigSha256,metadata.sourceConfigSha256);
+    if(nativeBar){
+      for(const key of ['nativeOnly','nativeBar','taskbarHelper','allExtensions','controlCycles'])assert.equal(metadata[key],old.metadata[key]);
+      assert.ok(old.rows.length<metadata.rounds);
+    }
     for(const row of old.rows){
+      if(nativeBar){
+        assert.ok(row.engine==='Rust'&&row.round===rows.length+1&&row.closedControls.length===6&&row.points.every(p=>p.desktopActive));
+        if(nativeOnly)assert.equal(row.webview2Max,0);
+      }
       assert.ok(row.cpu?.changes===0&&row.cpu.seconds>=metadata.seconds&&!row.expanded&&!row.music);
       assert.ok(!rows.some(r=>r.round===row.round&&r.engine===row.engine));
       rows.push(row);
@@ -203,12 +307,14 @@ async function recoverLaunches(){
 }
 async function test(engine,round,trial=1){
   const profile=path.join(temp,engine+'-'+round+'-'+trial);
-  const ids=await cloneProfile(profile),port=await portNumber(),isRust=engine!=='Electron', binary=engine==='Baseline'?baseline:rust;
+  const ids=await cloneProfile(profile),port=nativeOnly?null:await portNumber(),isRust=engine!=='Electron', binary=engine==='Baseline'?baseline:rust;
   const env={...process.env};
+  if(nativeIsland)env.XINGXU_NATIVE_PROBE="1";
   const flags=['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port];
   // Keep both control-center renderers active if the operator covers a test window.
   if(controlOnly)flags.push('--disable-backgrounding-occluded-windows','--disable-features=CalculateNativeWinOcclusion');
-  if(isRust)env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=flags.join(' ');
+  if(nativeOnly)delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+  else if(isRust)env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=flags.join(' ');
   else Object.assign(env,{XX_DEBUG:'1',XX_UD:profile,XX_DRIVE:path.join(temp,'driver.cjs'),NODE_PATH:path.resolve(project,'../app/node_modules')});
   const visibility=controlOnly?[]:['--hidden'];
   const app=child(isRust?binary:electron,isRust?[...visibility,'--profile',profile]:[orig,...visibility,...flags],{env,stdio:['ignore','pipe','pipe']});
@@ -219,8 +325,9 @@ async function test(engine,round,trial=1){
   });
   const pages=[];let player;
   try{
-    const island=await connect(port,'island');pages.push(island);
-    const roles=['desk'];
+    const island=nativeIsland?null:await connect(port,'island');
+    if(island)pages.push(island);
+    const roles=nativeOnly?[]:['desk'];
     const cfg=JSON.parse(await readFile(path.join(profile,'config.json'),'utf8'));
     if(cfg.widgets.some(w=>ids.includes(w.id)&&(w.top||w.type==='lyrics'&&cfg.ly.top)))roles.push('deskTop');
     const observed=[];
@@ -232,15 +339,58 @@ async function test(engine,round,trial=1){
       metadata.imageCounts??={};metadata.imageCounts[role]=view.images;
     }
     assert.deepEqual(observed.sort(),ids.sort(),'渲染插件与原配置不一致');metadata.widgets=ids.length;
-    if(cfg.on.tbw){const bar=await connect(port,'bar');pages.push(bar);await until(()=>bar.eval("!!document.querySelector('.tw')"),'任务栏挂件未显示');}
+    if(cfg.on.tbw&&!nativeBar){const bar=await connect(port,'bar');pages.push(bar);await until(()=>bar.eval("!!document.querySelector('.tw')"),'任务栏挂件未显示');}
+    const closedControls=cycles?await cycleControls(binary,profile,port,app.proc.pid):null;
+    if(cycles){
+      assert.equal(ids.length,nativeOnly?0:extended?20:15);assert.equal(cfg.on.tbw,true);
+      assert.equal(Object.values(metadata.imageCounts??{}).reduce((a,b)=>a+b,0),nativeOnly?0:6);
+    }
+    const verifyExtensions=async()=>{
+      const state=await pages.find(p=>p.role==='desk').eval(`(()=>{
+        const kinds=${JSON.stringify(kinds)}, live=ExtDesk.snapshot();
+        return {
+          active:Object.keys(live).sort(),
+          visible:kinds.every(k=>{
+            const el=document.querySelector('[data-ext-card="'+k+'"]');
+            if(!el||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+            const r=el.getBoundingClientRect();
+            return r.width>0&&r.height>0&&r.left<innerWidth&&r.right>0&&r.top<innerHeight&&r.bottom>0;
+          }),
+          isolated:live.privacy?.sensors?.length===3&&live.bilibili?.login===false&&
+            live.ai_quota?.cards?.length===0&&live.notify?.items?.length===0&&
+            !live.translate?.error&&S.extensions.translate.hotkey==='',
+          notificationMode:live.notify?.error?.includes('MSIX')?'no-package-identity':
+            live.notify?.error?'unavailable':'listening'
+        }
+      })()`);
+      assert.deepEqual(state.active,[...kinds].sort(),'五个组件未全部激活');
+      assert.ok(state.visible&&state.isolated,'扩展组件未显示或隔离状态异常');
+      return state;
+    };
+    let extensionState;
+    const checkWindows=async()=>{
+      if(!cycles)return;
+      const counts=await Promise.all(pages.map(p=>p.eval("!document.hidden&&!LIVE.paused&&!window.benchmarkHidden")));
+      assert.ok(counts.every(Boolean),'无法保持目标窗口可见');
+      if(extended)extensionState=await verifyExtensions();
+    };
     if(effects){
-      await until(()=>island.eval("document.readyState==='complete'&&typeof opened==='boolean'"),'灵动岛未初始化');
+      if(island)await until(()=>island.eval("document.readyState==='complete'&&typeof opened==='boolean'"),'灵动岛未初始化');
       const apply=async (role,css)=>pages.find(p=>p.role===role).eval("document.head.appendChild(document.createElement('style')).textContent="+JSON.stringify(css));
       if([2,4].includes(round))await apply('desk','.sysrow .bar>i{transition:none!important}');
       if(round>=3)await apply('island','#island .sticker-art{animation:none!important}');
     }
-    const snapshotState=()=>island.eval("({expanded:opened,state:root.dataset.state,mode:root.dataset.mode,tab,visible:!document.hidden&&!LIVE.paused,playing:!!LIVE.media?.playing,fixture:LIVE.media?.artist==='XingXu fixture'&&LIVE.media?.title==="+JSON.stringify(title)+",cover:!!LIVE.media?.thumbUrl,rawThumb:!!LIVE.media?.thumb,coverDecoded:document.querySelector('#recordCover')?.naturalWidth>0,lyrics:LIVE.lines.length,position:mediaPos(),pageVisible:!opened||!!document.querySelector('#deck article[data-page=music]:not([hidden])')})");
-    await until(()=>island.eval("document.readyState==='complete'&&typeof opened==='boolean'"),'岛未加载');
+    const snapshotState=nativeIsland?async()=>{
+      const targets=nativeOnly?[]:await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(2500)})).json();
+      if(nativeBar)assert.ok(!targets.some(p=>['bar','cc'].includes(new URL(p.url).searchParams.get('role'))),'检测到额外任务栏或控制中心 WebView');
+      assert.ok(!targets.some(p=>new URL(p.url).searchParams.get('role')==='island'),'检测到额外灵动岛 WebView');
+      const {stdout}=await ps(['-File',path.join(project,'tests/native-status.ps1'),'-AppId',String(app.proc.pid)]);
+      const status=JSON.parse(stdout);
+      assert.ok(status.frames>0&&status.window,'原生岛未提交帧');
+      if(nativeBar)assert.ok(status.barWindow&&status.barFrames>0&&status.barVisible&&!status.ccWindow,'原生任务栏挂件不可见或控制中心未关闭');
+      return status;
+    }:()=>island.eval("({expanded:opened,state:root.dataset.state,mode:root.dataset.mode,tab,visible:!document.hidden&&!LIVE.paused,playing:!!LIVE.media?.playing,fixture:LIVE.media?.artist==='XingXu fixture'&&LIVE.media?.title==="+JSON.stringify(title)+",cover:!!LIVE.media?.thumbUrl,rawThumb:!!LIVE.media?.thumb,coverDecoded:document.querySelector('#recordCover')?.naturalWidth>0,lyrics:LIVE.lines.length,position:mediaPos(),pageVisible:!opened||!!document.querySelector('#deck article[data-page=music]:not([hidden])')})");
+    if(island)await until(()=>island.eval("document.readyState==='complete'&&typeof opened==='boolean'"),'岛未加载');
     const cc=controlOnly?await connect(port,'cc'):null;
     const visibleHome=()=>cc.eval("document.readyState==='complete'&&!document.hidden&&!!document.querySelector('[data-go=home]')&&document.body.innerText.length>30");
     if(cc){pages.push(cc);await until(visibleHome,'未显示控制中心');}
@@ -263,10 +413,11 @@ async function test(engine,round,trial=1){
       for(const expanded of idle||controlOnly?[false]:round===2?[true,false]:[false,true]){
         let accepted=false;
         for(let attempt=1;attempt<=4&&!accepted;attempt++){
-          await island.eval(expanded?"setOpen(true,'music')":"setOpen(false)");
+          if(island)await island.eval(expanded?"setOpen(true,'music')":"setOpen(false)");
           const valid=s=>s.visible&&(!idle||s.mode===cfg.island.compact)&&s.expanded===expanded&&s.state===(expanded?'expanded':'collapsed')&&(!expanded||s.tab==='music'&&s.pageVisible)
             &&(music?s.playing&&s.fixture&&s.cover&&s.lyrics===80&&(!expanded||s.coverDecoded):!s.playing);
-          await until(async()=>valid(await snapshotState()),engine+' 窗口或媒体未进入目标状态');
+          try{await until(async()=>valid(await snapshotState()),engine+' 窗口或媒体未进入目标状态');}
+          catch(e){const {mode,visible,expanded,state,playing}=await snapshotState();console.warn('状态检查失败', {mode,visible,expanded,state,playing});throw e;}
           await sleep(probe?1200:metadata.settleMs);
           const first=await snapshotState();
           if(!valid(first)||cc&&!(await visibleHome())){
@@ -274,7 +425,7 @@ async function test(engine,round,trial=1){
             continue;
           }
           const expected=idle?{'data-state':first.state,'data-mode':first.mode}:{'data-state':first.state};
-          await island.eval(`(()=>{
+          if(island)await island.eval(`(()=>{
             window.benchmarkStateChanged=false;
             const expected=${JSON.stringify(expected)};
             window.benchmarkObserver=new MutationObserver(records=>{
@@ -282,17 +433,36 @@ async function test(engine,round,trial=1){
             });
             window.benchmarkObserver.observe(root,{attributes:true,attributeFilter:Object.keys(expected),attributeOldValue:true});
           })()`);
+          if(cycles){
+            // A hidden renderer may stop painting and bias the entire interval.
+            await Promise.all(pages.map(p=>p.eval(`(()=>{
+              window.benchmarkHidden=document.hidden;
+              window.watchBenchmarkVisibility??=()=>{if(document.hidden)window.benchmarkHidden=true};
+              document.addEventListener('visibilitychange',window.watchBenchmarkVisibility);
+            })()`)));
+            metadata.helperId=await sharedHelper();
+          }
+          await checkWindows();
           const before=diagnose?await observe(pages):null;
           let sample;
-          try{sample=await ps(['-File',path.join(project,'tests/profile-sample.ps1'),'-AppId',String(app.proc.pid),'-HelperId',String(metadata.helperId),'-Seconds',String(metadata.seconds),...(cpuSamples?['-Breakdown']:[])]);}
+          try{sample=await ps(['-File',path.join(project,'tests/profile-sample.ps1'),'-AppId',String(app.proc.pid),'-HelperId',String(metadata.helperId),'-Seconds',String(metadata.seconds),...(cpuSamples?['-Breakdown']:[])],metadata.seconds*1000+60000);}
           catch(e){
-            await island.eval('window.benchmarkObserver.disconnect()');
+            if(island)await island.eval('window.benchmarkObserver.disconnect()');
+            if(cycles){
+              const next=await sharedHelper();
+              if(next!==metadata.helperId){
+                console.warn('共享助手已更换，废弃本轮并重启隔离副本');
+                metadata.helperId=next;
+                throw Error('采样中断，任务栏助手已更换');
+              }
+            }
             if(!cpuSamples||diagnose||attempt===4)throw e;
             console.warn('采样中断，重测',e.message.slice(0,200));continue;
           }
+          await checkWindows();
           const diag=diagnose?await observations(pages,before):null;
           const last=await snapshotState();
-          const changed=await island.eval("window.benchmarkObserver.disconnect();window.benchmarkStateChanged");
+          const changed=nativeIsland?(first.window!==last.window||first.changes!==last.changes):await island.eval("window.benchmarkObserver.disconnect();window.benchmarkStateChanged");
           if(changed||!valid(last)||cc&&!(await visibleHome())){if(cc)console.log(engine,changed,last.state,last.playing,last.visible,await visibleHome());console.log(engine+' 第 '+round+' 轮面板或播放状态改变，丢弃该段并重测');continue;}
           if(music&&!probe)assert.ok(last.position-first.position>metadata.seconds/2,'播放进度未前进');
           const points=sample.stdout.trim().split(/\r?\n/).map(s=>JSON.parse(s));
@@ -306,6 +476,28 @@ async function test(engine,round,trial=1){
             console.log('CPU',JSON.stringify(row.cpu));
             if(row.cpu.changes&&!diagnose){console.warn('进程数变动，重测');continue;}
           }
+          if(nativeIsland)row.native={first,last,frameDelta:last.frames-first.frames};
+          if(nativeBar){
+            assert.equal(first.barWindow,last.barWindow,'任务栏窗口发生改变');
+            row.native.barFrameDelta=last.barFrames-first.barFrames;
+            row.webview2Max=Math.max(...points.map(p=>p.webview2));
+            assert.ok(row.native.barFrameDelta>=0&&points.every(p=>p.desktopActive));
+            if(nativeOnly)assert.equal(row.webview2Max,0,'纯原生采样中出现 WebView2');
+            console.log('Native counters',JSON.stringify({island:row.native.frameDelta,bar:row.native.barFrameDelta,webview2Max:row.webview2Max}));
+          }
+          if(nativeIsland){
+            if(extended)row.extensions=extensionState;
+            const trend=fn=>{
+              const values=points.map(fn), n=Math.floor(values.length/3);
+              assert.ok(n>=1);
+              const average=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+              const thirds=[average(values.slice(0,n)),average(values.slice(n,-n)),average(values.slice(-n))];
+              return {thirds,deltaMiB:thirds[2]-thirds[0],minMiB:Math.min(...values),maxMiB:Math.max(...values)};
+            };
+            row.trend={working:trend(p=>p.treeMiB+p.helperMiB),commit:trend(p=>p.committedMiB)};
+            console.log('Memory trend',JSON.stringify(row.trend),row.extensions||'');
+          }
+          if(closedControls)row.closedControls=closedControls;
           if(cc)row.controlCenter=true;
           if(installedCheck)row.measuredAt=new Date().toISOString();
           rows.push(row);await save();console.log(JSON.stringify({engine,round,music,expanded,MiB:+row.resident.toFixed(2),commit:+row.commit.toFixed(2)}));
@@ -341,6 +533,29 @@ try{
         }
       }
     }
+  }
+  if(cycles){
+    assert.equal(rows.length,3);
+    for(const r of rows){
+      assert.ok(r.points.every(p=>Object.values(p.byProcess).filter(proc=>proc.role==='helper').length===(nativeOnly?0:1)));
+      assert.ok(r.closedControls.length===6&&!r.cpu.changes&&r.cpu.seconds>=metadata.seconds);
+      for(const point of r.points)for(const [id,proc] of Object.entries(point.byProcess)){
+        if(proc.role==='host'||proc.role==='helper')continue;
+        assert.ok(BigInt(proc.started)>=BigInt(point.byProcess[proc.parent].started),'进程编号复用');
+      }
+    }
+    const mean=fn=>rows.reduce((sum,r)=>sum+fn(r),0)/rows.length;
+    const metrics={workingMiB:mean(r=>r.resident),commitMiB:mean(r=>r.commit),
+      core:mean(r=>r.cpu.core+r.cpu.helper),cpu:mean(r=>(r.cpu.core+r.cpu.helper)/r.cpu.logical)};
+    metadata.metrics=metrics;await save();
+    console.log(nativeBar?'Milestone 3 ('+metadata.widgets+')':extended?'Milestone 5 (20)':nativeIsland?'Milestone 2':'Milestone 1',JSON.stringify(metrics));
+    if(nativeBar){
+      const [ws,commit,cpu]=nativeOnly?[35,55,0.010]:extended?[85,222,0.020]:[80,220,0.015];
+      metadata.limits={ws,commit,cpu};
+      metadata.passed=metrics.workingMiB<=ws&&metrics.commitMiB<=commit&&metrics.cpu<=cpu&&rows.every(r=>(r.cpu.core+r.cpu.helper)/r.cpu.logical<=0.025);
+      await save();
+      assert.ok(metadata.passed,'超出 milestone3 亮屏待机上限');
+    }else assert.ok(metrics.workingMiB<=184.9&&metrics.commitMiB<=321&&metrics.core<=0.40&&metrics.cpu<=0.025,'超出待机上限');
   }
 }finally{
   const resolved=await realpath(temp);

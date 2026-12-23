@@ -85,6 +85,9 @@ impl RoundStats {
     }
     pub fn flush(&mut self) {
         let Some(s) = self.second.take() else { return };
+        let (Some((&fast, _)), Some((&slow, _))) =
+            (s.frames.first_key_value(), s.frames.last_key_value()) else { return };
+        if fast == 0 || s.count == 0 { return }
         let t = s.t;
         let ms = s.nanos as f64 / 1e6 / s.count as f64;
         let fps = 1000. / ms;
@@ -94,8 +97,8 @@ impl RoundStats {
         if self.max.is_none_or(|(n, _)| fps > n) {
             self.max = Some((fps, t));
         }
-        let min = 1e9 / f64::from(*s.frames.last_key_value().unwrap().0);
-        let max = 1e9 / f64::from(*s.frames.first_key_value().unwrap().0);
+        let min = 1e9 / f64::from(slow);
+        let max = 1e9 / f64::from(fast);
         self.recent.retain(|p| t.saturating_sub(p.t) < 3);
         self.recent.push_back(s);
         let mut tail = Frames::default();
@@ -115,7 +118,7 @@ impl RoundStats {
         if let Some(last) = self
             .points
             .last_mut()
-            .filter(|p| p["weight"].as_u64().unwrap() < self.step)
+            .filter(|p| p["weight"].as_u64().is_some_and(|n| n < self.step))
         {
             combine(last, &point);
         } else {
@@ -150,20 +153,18 @@ impl RoundStats {
     }
 }
 fn combine(a: &mut Value, b: &Value) {
-    let wa = a["weight"].as_u64().unwrap();
-    let wb = b["weight"].as_u64().unwrap();
-    for key in ["fps", "ms"] {
-        a[key] = json!(
-            (a[key].as_f64().unwrap() * wa as f64 + b[key].as_f64().unwrap() * wb as f64)
-                / (wa + wb) as f64
-        );
-    }
-    for key in ["low", "min", "max"] {
-        let (x, y) = (a[key].as_f64().unwrap(), b[key].as_f64().unwrap());
-        a[key] = json!(if key == "max" { x.max(y) } else { x.min(y) });
+    let (Some(wa), Some(wb)) = (a["weight"].as_u64(), b["weight"].as_u64()) else { return };
+    let Some(total) = wa.checked_add(wb).filter(|&w| w > 0) else { return };
+    for key in ["fps", "ms", "low", "min", "max"] {
+        let (Some(x), Some(y)) = (a[key].as_f64(), b[key].as_f64()) else { continue };
+        a[key] = json!(match key {
+            "fps" | "ms" => (x * wa as f64 + y * wb as f64) / total as f64,
+            "max" => x.max(y),
+            _ => x.min(y),
+        });
     }
     a["end"] = b["end"].clone();
-    a["weight"] = json!(wa + wb);
+    a["weight"] = json!(total);
 }
 #[cfg(test)]
 mod tests {

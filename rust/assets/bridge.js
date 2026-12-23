@@ -1,17 +1,45 @@
 (() => {
-  if (window !== window.top || location.origin !== 'http://xingxu.localhost') return;
+  if (window !== window.top) return;
   const {role, state, env, live, smoke} = __BOOT__;
+  if (location.origin !== (role==='cc'?'https://xingxu.localhost':'http://xingxu.localhost')) return;
   const pending = new Map(), listeners = new Map(), paths = new WeakMap();
   let next = 0, current = state, environment = env, island = live;
   const clone = structuredClone;
-  function call(cmd, ...args) {
-    const id = ++next;
-    return new Promise(resolve => {
-      pending.set(id, resolve);
-      window.ipc.postMessage(JSON.stringify({cmd, args, id}));
-    });
-  }
-  const send = (cmd, ...args) => window.ipc.postMessage(JSON.stringify({cmd,args}));
+  const maxBytes=48*1024*1024;
+const tooLarge=raw=>raw.length>maxBytes || (raw.length>maxBytes/3 && new TextEncoder().encode(raw).length>maxBytes);
+function call(cmd, ...args) {
+  const id = ++next;
+  return new Promise(resolve => {
+    const fail=msg=>{
+      pending.delete(id);
+      if(cmd==='setState') {
+        emit('relay:feedback',msg);
+        try { send('syncState'); } catch {}
+      }
+      resolve(false);
+    };
+    let raw;
+    try {
+      raw=JSON.stringify({cmd,args,id});
+      // Keep both sides of the three-way merge, omitting identical top-level fields.
+      if(cmd==='setState' && raw.length>1024*1024) {
+        const [after,follow,before]=args, a=Object.create(null), b=Object.create(null);
+        for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+          if(JSON.stringify(before[key])===JSON.stringify(after[key]))continue;
+          a[key]=after[key];b[key]=before[key];
+        }
+        raw=JSON.stringify({cmd,args:[a,follow,b],id});
+      }
+      if(tooLarge(raw)) return fail('保存内容超过通信上限，请减少内容后重试');
+    } catch { return fail('无法序列化请求，已保留原配置'); }
+    // Dialogs, provider login and file pickers have their own longer lifetimes.
+    const timer=cmd==='setState'?setTimeout(()=>fail('保存未收到确认，正在重新同步配置'),30000):null;
+    pending.set(id,data=>{if(timer)clearTimeout(timer);resolve(data)});
+    try {window.ipc.postMessage(raw)}
+    catch {if(timer)clearTimeout(timer);fail('请求发送失败，请重试')}
+  });
+}
+const send = (cmd, ...args) => window.ipc.postMessage(JSON.stringify({cmd,args}));
   const on = (name, cb) => {
     if (!listeners.has(name)) listeners.set(name, new Set());
     listeners.get(name).add(cb);
@@ -20,16 +48,24 @@
   function emit(name, data) {
     if (name === 'state') current = clone(data);
     if (name === 'env') environment = clone(data);
+  if (name === 'weather:drop') for(const city of data) if(environment.weathers)delete environment.weathers[city];
     if (name === 'media') environment.media = data;
     if (name === 'island:live') island = clone(data);
     for (const cb of listeners.get(name) || []) cb(data);
   }
   const xx = {role,debug:false,getState:()=>clone(current),env:()=>clone(environment),
     islandGet:()=>clone(island),pathOf:f=>paths.get(f)||'',on:(ch,cb)=>on('relay:'+ch,cb),
-    setState:(s,follow=false)=>{const reply=call('setState',s,follow,current);current=clone(s);return reply;}};
+    setState:(s,follow=false)=>{
+    const before=current, revision=clone(s);
+    current=revision;
+    return call('setState',revision,follow,before).then(ok=>{
+      if(!ok && current===revision)emit('state',before);
+      return ok;
+    });
+  }};
   for (const [name, event] of Object.entries({onState:'state',onEnv:'env',onIsland:'island:live',
     onClips:'island:clips',onIslandStatus:'island:status',onMedia:'media',onLyrics:'lyrics',
-    onSys:'sys',onFps:'fps',onWeather:'weather',onPause:'pause'})) xx[name]=cb=>on(event,cb);
+    onSys:'sys',onFps:'fps',onWeather:'weather',onWeatherDrop:'weather:drop',onPause:'pause'})) xx[name]=cb=>on(event,cb);
   for (const cmd of ['toggleLyrics','islandConfig','island','islandDrag','pickFolderContent','fpsAction','lyricBind',
     'lyricNext','open','reveal','remove','undo','weatherRefresh','iconFor','saveImage','exportCfg',
     'importCfg','resetCfg']) xx[cmd]=(...args)=>call(cmd,...args);
@@ -37,6 +73,7 @@
     'ccPage','send','hit','media','focusTodos','seek','win','openUrl','quit','tbHeal'])
     xx[cmd]=(...args)=>send(cmd,...args);
   xx.coverSeed = url => url && url === environment.media?.thumbUrl ? call('coverSeed',url) : Promise.resolve(null);
+  xx.extension=(kind,action,data=null)=>call('extension',kind,action,data);
   window.xx=Object.freeze(xx);
   let previous, transfer;
   function files(items) {

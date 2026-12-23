@@ -292,7 +292,7 @@ pub fn authorize(action: Action) -> io::Result<Authorized> {
             Ok(Authorized::Grant)
         }
         Action::Helper => {
-            let path = binary("presentmon", "PresentMon.exe");
+            let path = binary("presentmon", "PresentMon.exe")?;
             if fs::metadata(&path)?.len() != 980320 {
                 return Err(config::invalid("PresentMon 文件与发行版不符"));
             }
